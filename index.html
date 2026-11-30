@@ -334,7 +334,7 @@ const SCHEMA={
 };
 const COLS=Object.keys(SCHEMA);
 const S={clientes:[],polizas:[],cobranzas:[],oportunidades:[],siniestros:[],recordatorios:[],config:[]};let assets=null;
-const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],open:null};
+const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],venc:[],open:null};
 
 // ---------- helpers
 const $=s=>document.querySelector(s);
@@ -345,6 +345,9 @@ function fdate(iso){if(!iso)return "—";const [y,m,d]=iso.split("-");return d+"
 const money=n=>new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0}).format(+n||0);
 const byId=(col,id)=>S[col].find(x=>x.id===id);
 function cliName(id){const c=byId("clientes",id);return c?c.nombre:"Sin cliente"}
+const ABC=new Intl.Collator("es",{sensitivity:"base",numeric:true});
+function polABC(a,b){return ABC.compare(cliName(a.clienteId).trim(),cliName(b.clienteId).trim())||ABC.compare(a.ramo||"",b.ramo||"")||(a.vigHasta||"9").localeCompare(b.vigHasta||"9")}
+function cobABC(a,b){return polABC(byId("polizas",a.polizaId)||{},byId("polizas",b.polizaId)||{})||(a.vencimiento||"").localeCompare(b.vencimiento||"")}
 function polName(id){const p=byId("polizas",id);return p?(p.ramo||"Póliza")+" · "+cliName(p.clienteId):"Sin póliza"}
 function vigente(p){return p.estado==="Emitida"&&(!p.vigHasta||days(p.vigHasta)>=0)}
 function impTxt(c){return +c.importe>0?" por "+money(c.importe):""}
@@ -426,7 +429,7 @@ function panel(){
   const pols=S.polizas,vig=pols.filter(vigente);
   const premio=vig.reduce((a,p)=>a+(+p.premio||0),0);
   const venc=S.cobranzas.filter(cobVencida);const deuda=venc.reduce((a,c)=>a+(+c.importe||0),0);
-  const renov=pols.filter(p=>p.estado==="Emitida"&&p.vigHasta&&days(p.vigHasta)>=-120&&days(p.vigHasta)<=45&&!CERR.includes(p.renovacion)).sort((a,b)=>a.vigHasta.localeCompare(b.vigHasta));
+  const renov=pols.filter(p=>p.estado==="Emitida"&&p.vigHasta&&days(p.vigHasta)>=-120&&days(p.vigHasta)<=45&&!CERR.includes(p.renovacion)).sort(polABC);
   const semana=S.cobranzas.filter(c=>c.estado!=="Pagada"&&c.vencimiento&&days(c.vencimiento)>=0&&days(c.vencimiento)<=7);
   const emis=pols.filter(p=>["Solicitada","En emisión","Observada"].includes(p.estado||"Solicitada"));
   const sinEnviar=pols.filter(p=>p.estado==="Emitida"&&!p.enviada);
@@ -450,13 +453,13 @@ function panel(){
     return li(esc(cliName(p.clienteId))+' <span class="chip '+(d<0?"bad":d<=15?"warn":"acc")+'">'+(d<0?"vencida hace "+(-d)+" d":d===0?"vence hoy":"en "+d+" días")+'</span>',
       esc([p.ramo,p.compania,p.bien].filter(Boolean).join(" · "))+" · vence "+fdate(p.vigHasta)+" · "+esc(p.renovacion||"Pendiente"),
       waBtn(c.telefono,"Hola "+first(c.pila||c.nombre)+"! ¿Cómo estás? Te escribo de LP Seguros: tu póliza de "+(p.ramo||"seguro").toLowerCase()+(p.bien?" ("+p.bien+")":"")+" vence el "+fdate(p.vigHasta)+". Ya estoy revisando la renovación para que no te quedes sin cobertura. ¿Seguimos igual o querés que cotice alternativas?")+btn("Editar","edit","polizas",p.id))},"polizas");
-  h+=box("Cobranza vencida","impagas",venc.sort((a,b)=>a.vencimiento.localeCompare(b.vencimiento)).concat(semana),c=>{const p=byId("polizas",c.polizaId)||{},cl=byId("clientes",p.clienteId)||{},d=days(c.vencimiento);
+  h+=box("Cobranza vencida","impagas",venc.concat(semana).sort(cobABC),c=>{const p=byId("polizas",c.polizaId)||{},cl=byId("clientes",p.clienteId)||{},d=days(c.vencimiento);
     return li(esc(cl.nombre||"Sin cliente")+' <span class="chip '+(d<0?"bad":"warn")+'">'+(d<0?(-d)+" días de atraso":d===0?"vence hoy":"vence en "+d+" d")+'</span>',
       esc(p.ramo||"")+" · cuota "+esc(c.periodo||"")+" · <span class=mono>"+impShow(c)+"</span> · "+esc(c.estado||"A cobrar"),
       waBtn(cl.telefono,"Hola "+first(cl.pila||cl.nombre)+"! Te escribo de LP Seguros. "+(d<0?"Figura impaga":"Vence el "+fdate(c.vencimiento))+" la cuota "+(c.periodo||"")+" de tu seguro de "+(p.ramo||"").toLowerCase()+impTxt(c)+". Para no perder la cobertura, ¿me avisás cuando la abones? Cualquier cosa te paso los datos.")+btn("Pagada","paid","cobranzas",c.id))},"cobranzas");
   const cup=reminders().filter(r=>r.tipo==="Cupón por vencer");
   h+=box("Cupones para mandar","vencen en 2 días",cup,r=>li(esc(r.c.nombre||"")+' <span class="chip warn">'+esc(r.chip)+'</span>',esc(r.det),(waNum(r.c.telefono)?waBtn(r.c.telefono,r.msg):'<span class="chip warn">sin teléfono</span>')+'<button type="button" class="sm" data-act="done" data-id="'+esc(r.key)+'" data-x="'+esc(r.tipo)+'">Hecho</button>'),"recordatorios");
-  h+=box("Emisiones en curso","",emis.concat(sinEnviar),p=>{const c=byId("clientes",p.clienteId)||{};const st=p.estado||"Solicitada";
+  h+=box("Emisiones en curso","",emis.concat(sinEnviar).sort(polABC),p=>{const c=byId("clientes",p.clienteId)||{};const st=p.estado||"Solicitada";
     return li(esc(cliName(p.clienteId))+' <span class="chip '+(st==="Observada"?"bad":st==="Emitida"?"ok":"warn")+'">'+(st==="Emitida"?"emitida, falta enviar":esc(st))+'</span>',
       esc([p.ramo,p.compania].filter(Boolean).join(" · "))+(p.fechaSolicitud?" · pedida hace "+(-days(p.fechaSolicitud))+" d":""),
       (st==="Emitida"?'<a class="btn sm primary" href="#kit-'+esc(p.id)+'">Kit de bienvenida</a>'+btn("Marcar enviada","sent","polizas",p.id)+waBtn(c.telefono,"Hola "+first(c.pila||c.nombre)+"! Ya está emitida tu póliza de "+(p.ramo||"").toLowerCase()+(p.compania?" en "+p.compania:"")+". Te la paso por acá. Cualquier duda me escribís."):"")+btn("Editar","edit","polizas",p.id))},"polizas");
@@ -469,7 +472,7 @@ function panel(){
   h+=box("Seguimientos de ventas para hoy","",segs,o=>{const c=byId("clientes",o.clienteId)||{};
     return li(esc(o.prospecto||c.nombre||"Prospecto")+' <span class="chip">'+esc(o.etapa||"Contactado")+'</span>',esc((o.ramos||[]).join(", "))+" · "+esc(o.proximoPaso||"sin próximo paso")+" · "+fdate(o.fechaProximo),
       waBtn(o.telefono||c.telefono,"Hola "+first(o.prospecto||c.pila||c.nombre)+"! Te escribo de LP Seguros por la cotización de "+((o.ramos||[])[0]||"tu seguro").toLowerCase()+". ¿Pudiste verla?")+btn("Editar","edit","oportunidades",o.id))},"oportunidades");
-  const sub=subas().filter(x=>x.pct!=null&&x.pct>0&&x.mes===mesActual());
+  const sub=subas().filter(x=>x.pct!=null&&x.pct>0&&x.mes===mesActual()).sort((a,b)=>polABC(a.p,b.p));
   h+=box("Aumentos de este mes",mesLabel(mesActual())+" vs. mes anterior",sub,x=>{const c=byId("clientes",x.p.clienteId)||{};
     return li(esc(cliName(x.p.clienteId))+' '+pctChip(x.pct),esc([x.p.ramo,x.p.compania].filter(Boolean).join(" · "))+' · <span class="mono">'+money(x.prev)+' → '+money(x.last)+'</span>',
       waBtn(c.telefono,"Hola "+first(c.pila||c.nombre)+"! Te escribo de LP Seguros para avisarte que este mes la cuota de tu seguro de "+(x.p.ramo||"").toLowerCase()+" pasa de "+money(x.prev)+" a "+money(x.last)+" (un "+x.pct.toFixed(1).replace(".",",")+"%), por la actualización de la compañía. Si querés, reviso alternativas para que no pagues de más.")+btn("Ver póliza","edit","polizas",x.p.id))},"aumentos");
@@ -514,7 +517,7 @@ function subas(){
     const mes=ks[ks.length-1],last=m[mes],prevK=ks.length>1?ks[ks.length-2]:null,prev=prevK?m[prevK]:null;
     const k6=ks.find(k=>k>=sixAgo(mes))||ks[0],base6=m[k6];
     return {p,mes,last,prev,prevK,pct:prev?((last-prev)/prev*100):null,acum:(base6&&k6!==mes)?((last-base6)/base6*100):null,desde:k6,serie:ks.map(k=>[k,m[k]])};
-  }).filter(Boolean).sort((a,b)=>(b.pct??-999)-(a.pct??-999));
+  }).filter(Boolean).sort((a,b)=>polABC(a.p,b.p));
 }
 function sixAgo(m){let k=m;for(let i=0;i<6;i++)k=prevMes(k);return k}
 function evoMensual(n){
@@ -556,11 +559,11 @@ const LIST={
   row:c=>{const r=ramosDe(c.id),pr=S.polizas.filter(p=>p.clienteId===c.id&&vigente(p)).reduce((a,p)=>a+(+p.premio||0),0);return ['<span class="mono">'+esc(c.nroCuenta||"—")+'</span>',esc(c.nombre)+(c.tipo&&c.tipo!=="Persona"?' <span class="chip">'+esc(c.tipo)+'</span>':''),esc(c.telefono||"—"),esc(r.join(", ")||"—"),{n:money(pr)},fdate(c.ultimoContacto),esc(c.responsable||"—")]}},
  polizas:{h:["Cliente","Ramo","Compañía","Cobertura","Estado","Vence","Renovación","Premio/mes"],filter:["Todas","Vigentes","En emisión","Vencen en 45 días","Emitidas sin enviar","Anuladas"],
   test:(p,f)=>f==="Vigentes"?vigente(p):f==="En emisión"?["Solicitada","En emisión","Observada"].includes(p.estado||"Solicitada"):f==="Vencen en 45 días"?(p.vigHasta&&days(p.vigHasta)>=0&&days(p.vigHasta)<=45):f==="Emitidas sin enviar"?(p.estado==="Emitida"&&!p.enviada):f==="Anuladas"?p.estado==="Anulada":true,
-  sort:(a,b)=>(a.vigHasta||"9").localeCompare(b.vigHasta||"9"),
+  sort:polABC,
   row:p=>{const st=p.estado||"Solicitada";const d=days(p.vigHasta);return [esc(cliName(p.clienteId))+((p.archivos||[]).length?' <span class="chip" title="Archivos adjuntos">📎 '+p.archivos.length+'</span>':''),esc(p.ramo||"—"),esc(p.compania||"—"),esc(p.cobertura||"—"),'<span class="chip '+(st==="Emitida"?"ok":st==="Anulada"||st==="Observada"?"bad":"warn")+'">'+esc(st)+'</span>',fdate(p.vigHasta)+(d!=null&&d>=0&&d<=45?' <span class="chip warn">'+d+' d</span>':''),esc(p.renovacion||"—"),{n:money(p.premio)}]}},
  cobranzas:{h:["Cliente","Póliza","Vencimiento","Importe","Estado",""],filter:["Pendientes","Atrasadas","Vencen esta semana","Avisadas","Pagadas","Todas"],
   test:(c,f)=>f==="Pendientes"?c.estado!=="Pagada":f==="Atrasadas"?cobVencida(c):f==="Vencen esta semana"?(c.estado!=="Pagada"&&c.vencimiento&&days(c.vencimiento)>=0&&days(c.vencimiento)<=7):f==="Avisadas"?c.estado==="Avisado":f==="Pagadas"?c.estado==="Pagada":true,
-  sort:(a,b)=>{const pa=a.estado==="Pagada",pb=b.estado==="Pagada";if(pa!==pb)return pa?1:-1;return pa?(b.vencimiento||"").localeCompare(a.vencimiento||""):(a.vencimiento||"9").localeCompare(b.vencimiento||"9")},
+  sort:cobABC,
   row:c=>{const p=byId("polizas",c.polizaId)||{};const cl=byId("clientes",p.clienteId)||{};const v=cobVencida(c);const d=days(c.vencimiento);const ult=+c.importe>0?0:ultImporte(c.polizaId);
     const st=c.estado==="Pagada"?'<span class="chip ok">Pagada'+(c.fechaPago?" "+fdate(c.fechaPago):"")+'</span>':v?'<span class="chip bad">Atrasada · '+(-d)+' d</span>'+(c.estado==="Avisado"?' <span class="chip">avisado</span>':''):'<span class="chip '+(c.estado==="Avisado"?"acc":"warn")+'">'+esc(c.estado||"A cobrar")+'</span>'+(d===0?' <span class="chip warn">hoy</span>':d>0&&d<=3?' <span class="chip warn">en '+d+' d</span>':'');
     const msg="Hola "+first(cl.pila||cl.nombre)+"! Te escribo de LP Seguros. "+(v?"Figura impaga la cuota de "+(c.periodo||"este mes")+" de tu seguro":"Te paso el cupón de tu seguro")+(p.ramo&&p.ramo!=="Otro"?" de "+p.ramo.toLowerCase():"")+(p.bien?" ("+p.bien+")":"")+(p.compania?" en "+p.compania:"")+impTxt(c)+(v?", vencida el "+fdate(c.vencimiento)+". Para no perder la cobertura, ¿me avisás cuando la abones?":", vence el "+fdate(c.vencimiento)+". Cualquier cosa me escribís.");
@@ -577,10 +580,15 @@ const LIST={
   row:o=>{const e=o.etapa||"Contactado";const d=days(o.fechaProximo);return [esc(o.prospecto||cliName(o.clienteId)),esc((o.ramos||[]).join(", ")||"—"),'<span class="chip '+(e==="Emitida"?"ok":e==="Perdida"?"bad":"acc")+'">'+esc(e)+'</span>',esc(o.proximoPaso||"—"),fdate(o.fechaProximo)+(d!=null&&d<=0&&!["Emitida","Perdida"].includes(e)?' <span class="chip warn">hoy</span>':''),{n:money(o.prima)},esc(o.responsable||"—")]}}
 };
 function searchText(col,x){if(col==="siniestros")return Object.values(x).filter(v=>typeof v==="string").join(" ")+" "+cliName(x.clienteId);const base=Object.values(x).filter(v=>typeof v==="string"||typeof v==="number").join(" ");if(col==="polizas"||col==="oportunidades")return base+" "+cliName(x.clienteId);if(col==="cobranzas"){const p=byId("polizas",x.polizaId)||{};return base+" "+cliName(p.clienteId)+" "+(p.ramo||"")}return base}
-// ---------- filtros de selección múltiple: compañía y forma de pago (se mantienen al cambiar de pestaña)
+// ---------- filtros de selección múltiple: compañía, forma de pago y día de vencimiento (se mantienen al cambiar de pestaña)
+// Día de vencimiento: el de la cuota (diaCuota, o el que se deduce para Pago manual); si no hay, el día de fin de vigencia.
+const TRAMOS=["Del 1 al 10","Del 11 al 20","Del 21 a fin de mes"];
+function diaVenc(p){if(!p)return 0;const dc=diaCuotaDe(p);if(dc&&dc.d)return dc.d;return p.vigHasta?+p.vigHasta.slice(8,10):0}
+function tramoVenc(p){const d=diaVenc(p);return !d?"Sin día de vencimiento":d<=10?TRAMOS[0]:d<=20?TRAMOS[1]:TRAMOS[2]}
 const MF={
  comp:{key:p=>((p&&p.compania)||"").trim()||"Sin compañía",sin:"Sin compañía",todas:"Compañía: todas",uno:"Compañía: ",varios:"Compañías: ",tit:"Buscar por compañía",ver:"ver todas las compañías"},
- fp:{key:p=>((p&&p.formaPago)||"").trim()||"Sin dato",sin:"Sin dato",todas:"Forma de pago: todas",uno:"Pago: ",varios:"Formas de pago: ",tit:"Buscar por forma de pago",ver:"ver todas las formas de pago"}};
+ fp:{key:p=>((p&&p.formaPago)||"").trim()||"Sin dato",sin:"Sin dato",todas:"Forma de pago: todas",uno:"Pago: ",varios:"Formas de pago: ",tit:"Buscar por forma de pago",ver:"ver todas las formas de pago"},
+ venc:{key:p=>tramoVenc(p),sin:"Sin día de vencimiento",orden:TRAMOS,todas:"Vencimiento: todos",uno:"Vence: ",varios:"Vencimientos: ",tit:"Buscar por día del mes en que vence",ver:"ver todos los vencimientos"}};
 function compOk(p){return Object.keys(MF).every(d=>!filt[d].length||filt[d].includes(MF[d].key(p)))}
 function anyMF(){return Object.keys(MF).some(d=>filt[d].length)}
 function compOkCol(col,x){if(!anyMF())return true;
@@ -589,12 +597,12 @@ function compOkCol(col,x){if(!anyMF())return true;
   if(col==="clientes")return S.polizas.some(p=>p.clienteId===x.id&&compOk(p));
   return true}
 function mfPicker(d){const M=MF[d],n={};S.polizas.forEach(p=>{const k=M.key(p);n[k]=(n[k]||0)+1});
-  const L=Object.keys(n).sort((a,b)=>a===M.sin?1:b===M.sin?-1:a.localeCompare(b));
+  const L=M.orden?M.orden.concat(n[M.sin]?[M.sin]:[]):Object.keys(n).sort((a,b)=>a===M.sin?1:b===M.sin?-1:a.localeCompare(b));
   filt[d].forEach(c=>{if(!L.includes(c))L.push(c)});const sel=filt[d];
   const lbl=!sel.length?M.todas:sel.length===1?M.uno+sel[0]:M.varios+sel.length;
   return '<details class="comp'+(sel.length?" on":"")+'" id="dd_'+d+'"'+(filt.open===d?" open":"")+'><summary class="btn" title="'+M.tit+'">'+esc(lbl)+' ▾</summary><div class="dd"><div class="top"><span>Elegí una o varias</span>'+(sel.length?'<button type="button" class="sm" data-act="mfall" data-x="'+d+'">Ver todas</button>':'')+'</div>'+
     L.map(c=>'<label><input type="checkbox" data-mf="'+d+'" data-v="'+esc(c)+'"'+(sel.includes(c)?" checked":"")+'> '+esc(c)+'<span class="n">'+(n[c]||0)+'</span></label>').join("")+'</div></details>'}
-function compPicker(){return mfPicker("comp")+mfPicker("fp")}
+function compPicker(){return mfPicker("comp")+mfPicker("fp")+mfPicker("venc")}
 function compNote(){const ps=Object.keys(MF).filter(d=>filt[d].length);if(!ps.length)return '';
   return '<div class="muted" style="font-size:13px">Mostrando solo: '+ps.map(d=>'<b>'+filt[d].map(esc).join(", ")+'</b> · <a href="#" data-act="mfall" data-x="'+d+'">'+MF[d].ver+'</a>').join(" &nbsp;|&nbsp; ")+'</div>'}
 function list(col){
@@ -639,7 +647,7 @@ function openForm(col,id,preset){
 function field(f,v){
   const id="f_"+f.k,cls="fld"+(f.full?" full":""),lab='<label for="'+id+'">'+f.l+(f.req?" *":"")+'</label>';
   if(f.t==="select")return '<div class="'+cls+'">'+lab+'<select id="'+id+'"><option value="">—</option>'+f.o.map(o=>'<option'+(o===v?" selected":"")+'>'+esc(o)+'</option>').join("")+'</select></div>';
-  if(f.t==="ref"){const opts=S[f.ref].slice().sort((a,b)=>(f.ref==="clientes"?(a.nombre||"").localeCompare(b.nombre||""):polName(a.id).localeCompare(polName(b.id))));
+  if(f.t==="ref"){const opts=S[f.ref].slice().sort((a,b)=>(f.ref==="clientes"?(a.nombre||"").localeCompare(b.nombre||""):polABC(a,b)));
     return '<div class="'+cls+'">'+lab+'<select id="'+id+'"><option value="">'+(f.req?"Elegí…":"—")+'</option>'+opts.map(o=>'<option value="'+esc(o.id)+'"'+(o.id===v?" selected":"")+'>'+esc(f.ref==="clientes"?o.nombre:polName(o.id)+(o.numero?" · Nº "+o.numero:""))+'</option>').join("")+'</select></div>'}
   if(f.t==="multi")return '<div class="'+cls+'"><span class="lab">'+f.l+'</span><div class="checks">'+f.o.map((o,i)=>'<label><input type="checkbox" id="'+id+'_'+i+'" value="'+esc(o)+'"'+((v||[]).includes(o)?" checked":"")+'>'+esc(o)+'</label>').join("")+'</div></div>';
   if(f.t==="check")return '<div class="'+cls+'"><div class="checks"><label><input type="checkbox" id="'+id+'"'+(v?" checked":"")+'>'+f.l+'</label></div></div>';
@@ -706,7 +714,7 @@ function reminders(){
   S.oportunidades.forEach(o=>{if(["Emitida","Perdida"].includes(o.etapa)||!o.fechaProximo||days(o.fechaProximo)>0)return;const c=byId("clientes",o.clienteId)||{};const cc=Object.assign({},c,{telefono:o.telefono||c.telefono,nombre:o.prospecto||c.nombre});
     push({key:"opp-"+o.id+"-"+o.fechaProximo,tipo:"Seguimiento venta",cls:"acc",chip:o.etapa||"Contactado",orden:10,c:cc,det:((o.ramos||[]).join(", "))+" · "+(o.proximoPaso||""),
       msg:"Hola "+first(cc.pila||cc.nombre)+"! Te escribo de LP Seguros por la cotización de "+((o.ramos||[])[0]||"tu seguro").toLowerCase()+". ¿Pudiste verla? Cualquier duda te la respondo."})});
-  return out.sort((a,b)=>a.orden-b.orden);
+  return out.sort((a,b)=>ABC.compare((a.c&&a.c.nombre||"").trim(),(b.c&&b.c.nombre||"").trim())||a.orden-b.orden);
 }
 function recordatorios(){
   const rs=reminders();const tipos=["Todos",...new Set(rs.map(r=>r.tipo))];const f=tipos.includes(filt.f)?filt.f:"Todos";const rows=rs.filter(r=>f==="Todos"||r.tipo===f);
@@ -746,7 +754,7 @@ function buildMsg(c,items){const sel=items.filter(i=>acc.sel.has(i.k));if(!sel.l
 function cuenta(id){
   const c=byId("clientes",id);if(!c)return '<div class="panel"><div class="empty">No encontré esa cuenta. <a href="#clientes">Volver a clientes</a></div></div>';
   if(acc.id!==id){acc={id,sel:new Set(),draft:null}}
-  const pols=S.polizas.filter(p=>p.clienteId===id).sort((a,b)=>(vigente(b)?1:0)-(vigente(a)?1:0));
+  const pols=S.polizas.filter(p=>p.clienteId===id).sort((a,b)=>(vigente(b)?1:0)-(vigente(a)?1:0)||polABC(a,b));
   const items=accItems(c);const vig=pols.filter(vigente);const premio=vig.reduce((a,p)=>a+(+p.premio||0),0);
   const deuda=S.cobranzas.filter(k=>cobVencida(k)&&pols.some(p=>p.id===k.polizaId)).reduce((a,k)=>a+(+k.importe||0),0);
   const opps=S.oportunidades.filter(o=>o.clienteId===id);
@@ -799,7 +807,7 @@ function alertas(){
     if(x.fechaProximo&&days(x.fechaProximo)<=0)add("warn","Siniestro: "+(x.proximoPaso||"seguimiento")+" (hoy)",q,x.tipo||"","siniestros",x.id);
     const upd=x.updatedAt?days(x.updatedAt.slice(0,10)):null;if(upd!=null&&upd<=-15)add("warn","Siniestro sin movimiento hace "+(-upd)+" días",q,(x.tipo||"")+" · "+(x.estado||""),"siniestros",x.id);
     if(!x.fechaDenuncia&&x.fecha&&days(x.fecha)<=-2)add("bad","Siniestro sin denunciar (plazo de 3 días)",q,x.tipo||"","siniestros",x.id)});
-  return A.sort((a,b)=>(a.lvl==="bad"?0:1)-(b.lvl==="bad"?0:1));
+  return A.sort((a,b)=>(a.lvl==="bad"?0:1)-(b.lvl==="bad"?0:1)||ABC.compare((a.quien||"").trim(),(b.quien||"").trim()));
 }
 function alertasView(){
   const A=alertas();let h='<div class="toolbar"><h1>Alertas</h1></div><div class="muted" style="font-size:13.5px;max-width:75ch">Se calculan solas cada vez que abrís la app: vencimientos sin renovar, emisiones observadas o demoradas, documentación faltante, cuotas atrasadas, débitos rechazados y siniestros trabados.</div>';
@@ -815,12 +823,12 @@ function compInfo(n){return ((cfg().companias)||{})[n]||{}}
 function yo(){return Object.assign({nombre:"Leandro Perrone · LP Seguros",telefono:"",email:""},cfg().yo||{})}
 
 // --- renovaciones
-function renovPend(){return S.polizas.filter(p=>p.estado==="Emitida"&&p.vigHasta&&!cerrada(p)&&days(p.vigHasta)>=-120&&days(p.vigHasta)<=30).sort((a,b)=>a.vigHasta.localeCompare(b.vigHasta))}
+function renovPend(){return S.polizas.filter(p=>p.estado==="Emitida"&&p.vigHasta&&!cerrada(p)&&days(p.vigHasta)>=-120&&days(p.vigHasta)<=30).sort(polABC)}
 function renovMsg(p,c){return "Hola "+first(c.pila||c.nombre)+"! ¿Cómo estás? Te escribo de LP Seguros: tu póliza"+(p.ramo&&p.ramo!=="Otro"?" de "+p.ramo.toLowerCase():"")+(p.bien?" ("+p.bien+")":"")+(p.compania?" en "+p.compania:"")+(days(p.vigHasta)<0?" venció el ":" vence el ")+fdate(p.vigHasta)+". Ya estoy con la renovación para que no te quedes sin cobertura. ¿Seguimos igual o querés que cotice alternativas?"}
 function renovaciones(){
   const f=["Pendientes","Cerradas este mes"].includes(filt.f)?filt.f:"Pendientes";const mk=mesHoy();
   let h='<div class="toolbar"><h1>Renovaciones</h1><select id="f" aria-label="Filtro">'+["Pendientes","Cerradas este mes"].map(o=>'<option'+(o===f?" selected":"")+'>'+o+'</option>').join("")+'</select>'+compPicker()+'</div>'+compNote();
-  if(f==="Cerradas este mes"){const cs=S.polizas.filter(p=>compOk(p)&&cerrada(p)&&(p.fechaRenov||p.fechaBaja||"").slice(0,7)===mk);
+  if(f==="Cerradas este mes"){const cs=S.polizas.filter(p=>compOk(p)&&cerrada(p)&&(p.fechaRenov||p.fechaBaja||"").slice(0,7)===mk).sort(polABC);
     if(!cs.length)return h+'<div class="panel"><div class="empty">Todavía no cerraste renovaciones este mes.</div></div>';
     return h+'<section class="panel"><ul class="rows">'+cs.map(p=>li(esc(cliName(p.clienteId))+' <span class="chip '+(p.renovacion==="Renovada"?"ok":"bad")+'">'+esc(p.renovacion)+'</span>',esc([p.ramo,p.compania,p.bien].filter(Boolean).join(" · ")),btn("Abrir","edit","polizas",p.id))).join("")+'</ul></section>'}
   const R=renovPend().filter(compOk);
@@ -852,8 +860,8 @@ function comisiones(){
   h+='<div class="grid2"><section class="panel"><header><h2>Últimos 6 meses</h2></header><div class="bars">'+meses.map(m=>'<div class="barrow"><span>'+mesLabel(m)+'</span><div class="track"><div class="fill" style="width:'+((porMes[m]||0)/max*100).toFixed(1)+'%"></div></div><span class="mono">'+money(porMes[m]||0)+'</span></div>').join("")+'</div></section>';
   h+='<section class="panel"><header><h2>Este mes por compañía</h2></header>'+(Object.keys(porComp).length?'<div class="bars">'+Object.entries(porComp).sort((a,b)=>b[1]-a[1]).map(([n,v])=>'<div class="barrow"><span>'+esc(n)+'</span><div class="track"><div class="fill" style="width:'+(v/Math.max(...Object.values(porComp))*100).toFixed(1)+'%"></div></div><span class="mono">'+money(v)+'</span></div>').join("")+'</div>':'<div class="empty">Todavía no hay cuotas pagadas con importe este mes.</div>')+'</section></div>';
   h+='<section class="panel" style="margin-top:14px"><header><h2>% de comisión por compañía</h2></header><div style="padding:12px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">'+comps.map(n=>'<label style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="flex:1">'+esc(n)+'</span><input type="number" min="0" max="100" step="0.5" style="width:80px" data-compct="'+esc(n)+'" value="'+esc(((COM.porCompania||{})[n])??"")+'"> %</label>').join("")+'</div><div class="muted" style="padding:0 16px 12px;font-size:12.5px">Si una póliza tiene otro porcentaje, cargalo en "Comisión propia" abajo.</div></section>';
-  const ex=Object.entries(COM.porPoliza||{}).filter(([id])=>byId("polizas",id));
-  h+='<section class="panel" style="margin-top:14px"><header><h2>Comisión propia por póliza</h2><span class="count">'+ex.length+'</span></header><div style="padding:12px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input list="polList" id="comPol" placeholder="Buscar póliza (cliente o Nº)…" style="flex:1;min-width:220px"><input type="number" id="comPolPct" placeholder="%" style="width:80px"><button type="button" class="sm primary" data-act="compol">Guardar</button></div><datalist id="polList">'+S.polizas.map(p=>'<option value="'+esc(cliName(p.clienteId)+" · "+(p.compania||"")+" · "+(p.numero||p.id))+'">').join("")+'</datalist>'+(ex.length?'<ul class="rows">'+ex.map(([id,v])=>{const p=byId("polizas",id);return li(esc(cliName(p.clienteId))+' <span class="chip acc">'+esc(v)+' %</span>',esc([p.ramo,p.compania,p.numero].filter(Boolean).join(" · ")),'<button type="button" class="sm" data-act="compoldel" data-id="'+esc(id)+'">Quitar</button>')}).join("")+'</ul>':'')+'</section>';
+  const ex=Object.entries(COM.porPoliza||{}).filter(([id])=>byId("polizas",id)).sort(([a],[b])=>polABC(byId("polizas",a),byId("polizas",b)));
+  h+='<section class="panel" style="margin-top:14px"><header><h2>Comisión propia por póliza</h2><span class="count">'+ex.length+'</span></header><div style="padding:12px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input list="polList" id="comPol" placeholder="Buscar póliza (cliente o Nº)…" style="flex:1;min-width:220px"><input type="number" id="comPolPct" placeholder="%" style="width:80px"><button type="button" class="sm primary" data-act="compol">Guardar</button></div><datalist id="polList">'+S.polizas.slice().sort(polABC).map(p=>'<option value="'+esc(cliName(p.clienteId)+" · "+(p.compania||"")+" · "+(p.numero||p.id))+'">').join("")+'</datalist>'+(ex.length?'<ul class="rows">'+ex.map(([id,v])=>{const p=byId("polizas",id);return li(esc(cliName(p.clienteId))+' <span class="chip acc">'+esc(v)+' %</span>',esc([p.ramo,p.compania,p.numero].filter(Boolean).join(" · ")),'<button type="button" class="sm" data-act="compoldel" data-id="'+esc(id)+'">Quitar</button>')}).join("")+'</ul>':'')+'</section>';
   return h;
 }
 async function comSave(data){if(!me.uid)return;try{await db.collection("data/users/"+me.uid).doc("comisiones").set(Object.assign({porCompania:{},porPoliza:{}},COM||{},data,{updatedAt:new Date().toISOString()}))}catch(e){err(e)}}
@@ -954,9 +962,9 @@ function pagoManual(){
   const f=["Vigentes","Todas"].includes(filt.f)?filt.f:"Vigentes";const q=filt.q.trim().toLowerCase();
   const match=p=>compOk(p)&&(!q||[cliName(p.clienteId),p.ramo,p.compania,p.bien,p.numero].join(" ").toLowerCase().includes(q));
   let h='<div class="toolbar"><h1>Pago manual</h1><input type="search" id="q" placeholder="Buscar asegurado, patente, póliza…" aria-label="Buscar" value="'+esc(filt.q)+'"><select id="f" aria-label="Filtro">'+["Vigentes","Todas"].map(o=>'<option'+(o===f?" selected":"")+'>'+o+'</option>').join("")+'</select>'+compPicker()+'</div>'+compNote();
-  h+='<div class="muted" style="font-size:13.5px;max-width:80ch">Solo los asegurados que pagan con <b>cupón</b> (forma de pago “Pago manual”), ordenados por la cuota que vence primero. Para cada uno ves primero el <b>vencimiento de la cuota mensual</b> y después el <b>fin de vigencia</b> de la póliza.</div>';
+  h+='<div class="muted" style="font-size:13.5px;max-width:80ch">Solo los asegurados que pagan con <b>cupón</b> (forma de pago “Pago manual”), ordenados alfabéticamente por apellido (A-Z). Para cada uno ves primero el <b>vencimiento de la cuota mensual</b> y después el <b>fin de vigencia</b> de la póliza.</div>';
   const M=S.polizas.filter(p=>esManual(p)&&(f==="Todas"||vigente(p))&&match(p)).map(p=>({p,c:byId("clientes",p.clienteId)||{},q:proxCuota(p)}));
-  const key=x=>x.q&&x.q.venc?x.q.venc:"9999";M.sort((a,b)=>key(a).localeCompare(key(b))||cliName(a.p.clienteId).localeCompare(cliName(b.p.clienteId)));
+  M.sort((a,b)=>polABC(a.p,b.p));
   if(!M.length)h+='<section class="panel" style="margin-top:14px"><div class="empty">'+(q||anyMF()?'No hay pólizas de pago manual que coincidan con la búsqueda.':'Todavía no hay pólizas marcadas como pago manual. Marcalas en la lista de abajo o desde Editar → Forma de pago.')+'</div></section>';
   else h+='<section class="panel" style="margin-top:14px"><header><h2>Pagan con cupón</h2><span class="count">'+M.length+'</span></header><ul class="rows">'+M.map(({p,c,q})=>{
     const dq=q&&q.venc?days(q.venc):null,dv=p.vigHasta?days(p.vigHasta):null;
@@ -966,7 +974,7 @@ function pagoManual(){
     const msg="Hola "+first(c.pila||c.nombre)+"! Te escribo de LP Seguros para recordarte que "+(q&&q.venc?(q.atrasada?"figura impaga la cuota de tu seguro que venció el "+fdate(q.venc):"el "+fdate(q.venc)+" vence la cuota de tu seguro"):"vence la cuota de tu seguro")+(p.ramo&&p.ramo!=="Otro"?" de "+p.ramo.toLowerCase():"")+(p.bien?" ("+p.bien+")":"")+(p.compania?" en "+p.compania:"")+". Si necesitás el cupón te lo paso por acá.";
     return li(esc(c.nombre||"Sin cliente")+' '+chipQ,cuota+'<br>'+vig+'<br>'+esc([p.ramo,p.compania,p.bien,p.numero?"Pól. "+p.numero:""].filter(Boolean).join(" · ")),
       (waNum(c.telefono)?waBtn(c.telefono,msg):'<span class="chip warn">sin teléfono</span>')+btn("Editar","edit","polizas",p.id)+btn("Quitar","nomanual","polizas",p.id))}).join("")+'</ul></section>';
-  const C=S.polizas.filter(p=>!esManual(p)&&!p.formaPago&&vigente(p)&&match(p)).sort((a,b)=>cliName(a.clienteId).localeCompare(cliName(b.clienteId)));
+  const C=S.polizas.filter(p=>!esManual(p)&&!p.formaPago&&vigente(p)&&match(p)).sort(polABC);
   if(C.length)h+='<section class="panel" style="margin-top:14px"><header><h2>Pólizas sin forma de pago cargada</h2><span class="count">'+C.length+'</span><span class="muted" style="font-size:12px">tocá “Paga con cupón” en las que corresponda</span></header><ul class="rows">'+C.slice(0,q?200:60).map(p=>li(esc(cliName(p.clienteId)),esc([p.ramo,p.compania,p.bien,p.numero?"Pól. "+p.numero:""].filter(Boolean).join(" · "))+" · fin de vigencia "+fdate(p.vigHasta),btn("Paga con cupón","manual","polizas",p.id)+btn("Es débito","debito","polizas",p.id))).join("")+'</ul>'+(C.length>(q?200:60)?'<div class="empty">y '+(C.length-(q?200:60))+' más: usá el buscador para encontrarlas</div>':'')+'</section>';
   return h}
 
