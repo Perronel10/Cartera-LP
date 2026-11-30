@@ -345,6 +345,8 @@ function fdate(iso){if(!iso)return "—";const [y,m,d]=iso.split("-");return d+"
 const money=n=>new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0}).format(+n||0);
 const byId=(col,id)=>S[col].find(x=>x.id===id);
 function cliName(id){const c=byId("clientes",id);return c?c.nombre:"Sin cliente"}
+const ABC=new Intl.Collator("es",{sensitivity:"base",numeric:true});
+function polABC(a,b){return ABC.compare(cliName(a.clienteId).trim(),cliName(b.clienteId).trim())||ABC.compare(a.ramo||"",b.ramo||"")||(a.vigHasta||"9").localeCompare(b.vigHasta||"9")}
 function polName(id){const p=byId("polizas",id);return p?(p.ramo||"Póliza")+" · "+cliName(p.clienteId):"Sin póliza"}
 function vigente(p){return p.estado==="Emitida"&&(!p.vigHasta||days(p.vigHasta)>=0)}
 function impTxt(c){return +c.importe>0?" por "+money(c.importe):""}
@@ -556,7 +558,7 @@ const LIST={
   row:c=>{const r=ramosDe(c.id),pr=S.polizas.filter(p=>p.clienteId===c.id&&vigente(p)).reduce((a,p)=>a+(+p.premio||0),0);return ['<span class="mono">'+esc(c.nroCuenta||"—")+'</span>',esc(c.nombre)+(c.tipo&&c.tipo!=="Persona"?' <span class="chip">'+esc(c.tipo)+'</span>':''),esc(c.telefono||"—"),esc(r.join(", ")||"—"),{n:money(pr)},fdate(c.ultimoContacto),esc(c.responsable||"—")]}},
  polizas:{h:["Cliente","Ramo","Compañía","Cobertura","Estado","Vence","Renovación","Premio/mes"],filter:["Todas","Vigentes","En emisión","Vencen en 45 días","Emitidas sin enviar","Anuladas"],
   test:(p,f)=>f==="Vigentes"?vigente(p):f==="En emisión"?["Solicitada","En emisión","Observada"].includes(p.estado||"Solicitada"):f==="Vencen en 45 días"?(p.vigHasta&&days(p.vigHasta)>=0&&days(p.vigHasta)<=45):f==="Emitidas sin enviar"?(p.estado==="Emitida"&&!p.enviada):f==="Anuladas"?p.estado==="Anulada":true,
-  sort:(a,b)=>(a.vigHasta||"9").localeCompare(b.vigHasta||"9"),
+  sort:polABC,
   row:p=>{const st=p.estado||"Solicitada";const d=days(p.vigHasta);return [esc(cliName(p.clienteId))+((p.archivos||[]).length?' <span class="chip" title="Archivos adjuntos">📎 '+p.archivos.length+'</span>':''),esc(p.ramo||"—"),esc(p.compania||"—"),esc(p.cobertura||"—"),'<span class="chip '+(st==="Emitida"?"ok":st==="Anulada"||st==="Observada"?"bad":"warn")+'">'+esc(st)+'</span>',fdate(p.vigHasta)+(d!=null&&d>=0&&d<=45?' <span class="chip warn">'+d+' d</span>':''),esc(p.renovacion||"—"),{n:money(p.premio)}]}},
  cobranzas:{h:["Cliente","Póliza","Vencimiento","Importe","Estado",""],filter:["Pendientes","Atrasadas","Vencen esta semana","Avisadas","Pagadas","Todas"],
   test:(c,f)=>f==="Pendientes"?c.estado!=="Pagada":f==="Atrasadas"?cobVencida(c):f==="Vencen esta semana"?(c.estado!=="Pagada"&&c.vencimiento&&days(c.vencimiento)>=0&&days(c.vencimiento)<=7):f==="Avisadas"?c.estado==="Avisado":f==="Pagadas"?c.estado==="Pagada":true,
@@ -639,7 +641,7 @@ function openForm(col,id,preset){
 function field(f,v){
   const id="f_"+f.k,cls="fld"+(f.full?" full":""),lab='<label for="'+id+'">'+f.l+(f.req?" *":"")+'</label>';
   if(f.t==="select")return '<div class="'+cls+'">'+lab+'<select id="'+id+'"><option value="">—</option>'+f.o.map(o=>'<option'+(o===v?" selected":"")+'>'+esc(o)+'</option>').join("")+'</select></div>';
-  if(f.t==="ref"){const opts=S[f.ref].slice().sort((a,b)=>(f.ref==="clientes"?(a.nombre||"").localeCompare(b.nombre||""):polName(a.id).localeCompare(polName(b.id))));
+  if(f.t==="ref"){const opts=S[f.ref].slice().sort((a,b)=>(f.ref==="clientes"?(a.nombre||"").localeCompare(b.nombre||""):polABC(a,b)));
     return '<div class="'+cls+'">'+lab+'<select id="'+id+'"><option value="">'+(f.req?"Elegí…":"—")+'</option>'+opts.map(o=>'<option value="'+esc(o.id)+'"'+(o.id===v?" selected":"")+'>'+esc(f.ref==="clientes"?o.nombre:polName(o.id)+(o.numero?" · Nº "+o.numero:""))+'</option>').join("")+'</select></div>'}
   if(f.t==="multi")return '<div class="'+cls+'"><span class="lab">'+f.l+'</span><div class="checks">'+f.o.map((o,i)=>'<label><input type="checkbox" id="'+id+'_'+i+'" value="'+esc(o)+'"'+((v||[]).includes(o)?" checked":"")+'>'+esc(o)+'</label>').join("")+'</div></div>';
   if(f.t==="check")return '<div class="'+cls+'"><div class="checks"><label><input type="checkbox" id="'+id+'"'+(v?" checked":"")+'>'+f.l+'</label></div></div>';
@@ -954,9 +956,9 @@ function pagoManual(){
   const f=["Vigentes","Todas"].includes(filt.f)?filt.f:"Vigentes";const q=filt.q.trim().toLowerCase();
   const match=p=>compOk(p)&&(!q||[cliName(p.clienteId),p.ramo,p.compania,p.bien,p.numero].join(" ").toLowerCase().includes(q));
   let h='<div class="toolbar"><h1>Pago manual</h1><input type="search" id="q" placeholder="Buscar asegurado, patente, póliza…" aria-label="Buscar" value="'+esc(filt.q)+'"><select id="f" aria-label="Filtro">'+["Vigentes","Todas"].map(o=>'<option'+(o===f?" selected":"")+'>'+o+'</option>').join("")+'</select>'+compPicker()+'</div>'+compNote();
-  h+='<div class="muted" style="font-size:13.5px;max-width:80ch">Solo los asegurados que pagan con <b>cupón</b> (forma de pago “Pago manual”), ordenados por la cuota que vence primero. Para cada uno ves primero el <b>vencimiento de la cuota mensual</b> y después el <b>fin de vigencia</b> de la póliza.</div>';
+  h+='<div class="muted" style="font-size:13.5px;max-width:80ch">Solo los asegurados que pagan con <b>cupón</b> (forma de pago “Pago manual”), ordenados alfabéticamente por apellido (A-Z). Para cada uno ves primero el <b>vencimiento de la cuota mensual</b> y después el <b>fin de vigencia</b> de la póliza.</div>';
   const M=S.polizas.filter(p=>esManual(p)&&(f==="Todas"||vigente(p))&&match(p)).map(p=>({p,c:byId("clientes",p.clienteId)||{},q:proxCuota(p)}));
-  const key=x=>x.q&&x.q.venc?x.q.venc:"9999";M.sort((a,b)=>key(a).localeCompare(key(b))||cliName(a.p.clienteId).localeCompare(cliName(b.p.clienteId)));
+  M.sort((a,b)=>polABC(a.p,b.p));
   if(!M.length)h+='<section class="panel" style="margin-top:14px"><div class="empty">'+(q||anyMF()?'No hay pólizas de pago manual que coincidan con la búsqueda.':'Todavía no hay pólizas marcadas como pago manual. Marcalas en la lista de abajo o desde Editar → Forma de pago.')+'</div></section>';
   else h+='<section class="panel" style="margin-top:14px"><header><h2>Pagan con cupón</h2><span class="count">'+M.length+'</span></header><ul class="rows">'+M.map(({p,c,q})=>{
     const dq=q&&q.venc?days(q.venc):null,dv=p.vigHasta?days(p.vigHasta):null;
@@ -966,7 +968,7 @@ function pagoManual(){
     const msg="Hola "+first(c.pila||c.nombre)+"! Te escribo de LP Seguros para recordarte que "+(q&&q.venc?(q.atrasada?"figura impaga la cuota de tu seguro que venció el "+fdate(q.venc):"el "+fdate(q.venc)+" vence la cuota de tu seguro"):"vence la cuota de tu seguro")+(p.ramo&&p.ramo!=="Otro"?" de "+p.ramo.toLowerCase():"")+(p.bien?" ("+p.bien+")":"")+(p.compania?" en "+p.compania:"")+". Si necesitás el cupón te lo paso por acá.";
     return li(esc(c.nombre||"Sin cliente")+' '+chipQ,cuota+'<br>'+vig+'<br>'+esc([p.ramo,p.compania,p.bien,p.numero?"Pól. "+p.numero:""].filter(Boolean).join(" · ")),
       (waNum(c.telefono)?waBtn(c.telefono,msg):'<span class="chip warn">sin teléfono</span>')+btn("Editar","edit","polizas",p.id)+btn("Quitar","nomanual","polizas",p.id))}).join("")+'</ul></section>';
-  const C=S.polizas.filter(p=>!esManual(p)&&!p.formaPago&&vigente(p)&&match(p)).sort((a,b)=>cliName(a.clienteId).localeCompare(cliName(b.clienteId)));
+  const C=S.polizas.filter(p=>!esManual(p)&&!p.formaPago&&vigente(p)&&match(p)).sort(polABC);
   if(C.length)h+='<section class="panel" style="margin-top:14px"><header><h2>Pólizas sin forma de pago cargada</h2><span class="count">'+C.length+'</span><span class="muted" style="font-size:12px">tocá “Paga con cupón” en las que corresponda</span></header><ul class="rows">'+C.slice(0,q?200:60).map(p=>li(esc(cliName(p.clienteId)),esc([p.ramo,p.compania,p.bien,p.numero?"Pól. "+p.numero:""].filter(Boolean).join(" · "))+" · fin de vigencia "+fdate(p.vigHasta),btn("Paga con cupón","manual","polizas",p.id)+btn("Es débito","debito","polizas",p.id))).join("")+'</ul>'+(C.length>(q?200:60)?'<div class="empty">y '+(C.length-(q?200:60))+' más: usá el buscador para encontrarlas</div>':'')+'</section>';
   return h}
 
