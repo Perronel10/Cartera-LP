@@ -334,7 +334,7 @@ const SCHEMA={
 };
 const COLS=Object.keys(SCHEMA);
 const S={clientes:[],polizas:[],cobranzas:[],oportunidades:[],siniestros:[],recordatorios:[],config:[]};let assets=null;
-const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],open:null};
+const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],venc:[],open:null};
 
 // ---------- helpers
 const $=s=>document.querySelector(s);
@@ -580,10 +580,15 @@ const LIST={
   row:o=>{const e=o.etapa||"Contactado";const d=days(o.fechaProximo);return [esc(o.prospecto||cliName(o.clienteId)),esc((o.ramos||[]).join(", ")||"—"),'<span class="chip '+(e==="Emitida"?"ok":e==="Perdida"?"bad":"acc")+'">'+esc(e)+'</span>',esc(o.proximoPaso||"—"),fdate(o.fechaProximo)+(d!=null&&d<=0&&!["Emitida","Perdida"].includes(e)?' <span class="chip warn">hoy</span>':''),{n:money(o.prima)},esc(o.responsable||"—")]}}
 };
 function searchText(col,x){if(col==="siniestros")return Object.values(x).filter(v=>typeof v==="string").join(" ")+" "+cliName(x.clienteId);const base=Object.values(x).filter(v=>typeof v==="string"||typeof v==="number").join(" ");if(col==="polizas"||col==="oportunidades")return base+" "+cliName(x.clienteId);if(col==="cobranzas"){const p=byId("polizas",x.polizaId)||{};return base+" "+cliName(p.clienteId)+" "+(p.ramo||"")}return base}
-// ---------- filtros de selección múltiple: compañía y forma de pago (se mantienen al cambiar de pestaña)
+// ---------- filtros de selección múltiple: compañía, forma de pago y día de vencimiento (se mantienen al cambiar de pestaña)
+// Día de vencimiento: el de la cuota (diaCuota, o el que se deduce para Pago manual); si no hay, el día de fin de vigencia.
+const TRAMOS=["Del 1 al 10","Del 11 al 20","Del 21 a fin de mes"];
+function diaVenc(p){if(!p)return 0;const dc=diaCuotaDe(p);if(dc&&dc.d)return dc.d;return p.vigHasta?+p.vigHasta.slice(8,10):0}
+function tramoVenc(p){const d=diaVenc(p);return !d?"Sin día de vencimiento":d<=10?TRAMOS[0]:d<=20?TRAMOS[1]:TRAMOS[2]}
 const MF={
  comp:{key:p=>((p&&p.compania)||"").trim()||"Sin compañía",sin:"Sin compañía",todas:"Compañía: todas",uno:"Compañía: ",varios:"Compañías: ",tit:"Buscar por compañía",ver:"ver todas las compañías"},
- fp:{key:p=>((p&&p.formaPago)||"").trim()||"Sin dato",sin:"Sin dato",todas:"Forma de pago: todas",uno:"Pago: ",varios:"Formas de pago: ",tit:"Buscar por forma de pago",ver:"ver todas las formas de pago"}};
+ fp:{key:p=>((p&&p.formaPago)||"").trim()||"Sin dato",sin:"Sin dato",todas:"Forma de pago: todas",uno:"Pago: ",varios:"Formas de pago: ",tit:"Buscar por forma de pago",ver:"ver todas las formas de pago"},
+ venc:{key:p=>tramoVenc(p),sin:"Sin día de vencimiento",orden:TRAMOS,todas:"Vencimiento: todos",uno:"Vence: ",varios:"Vencimientos: ",tit:"Buscar por día del mes en que vence",ver:"ver todos los vencimientos"}};
 function compOk(p){return Object.keys(MF).every(d=>!filt[d].length||filt[d].includes(MF[d].key(p)))}
 function anyMF(){return Object.keys(MF).some(d=>filt[d].length)}
 function compOkCol(col,x){if(!anyMF())return true;
@@ -592,12 +597,12 @@ function compOkCol(col,x){if(!anyMF())return true;
   if(col==="clientes")return S.polizas.some(p=>p.clienteId===x.id&&compOk(p));
   return true}
 function mfPicker(d){const M=MF[d],n={};S.polizas.forEach(p=>{const k=M.key(p);n[k]=(n[k]||0)+1});
-  const L=Object.keys(n).sort((a,b)=>a===M.sin?1:b===M.sin?-1:a.localeCompare(b));
+  const L=M.orden?M.orden.concat(n[M.sin]?[M.sin]:[]):Object.keys(n).sort((a,b)=>a===M.sin?1:b===M.sin?-1:a.localeCompare(b));
   filt[d].forEach(c=>{if(!L.includes(c))L.push(c)});const sel=filt[d];
   const lbl=!sel.length?M.todas:sel.length===1?M.uno+sel[0]:M.varios+sel.length;
   return '<details class="comp'+(sel.length?" on":"")+'" id="dd_'+d+'"'+(filt.open===d?" open":"")+'><summary class="btn" title="'+M.tit+'">'+esc(lbl)+' ▾</summary><div class="dd"><div class="top"><span>Elegí una o varias</span>'+(sel.length?'<button type="button" class="sm" data-act="mfall" data-x="'+d+'">Ver todas</button>':'')+'</div>'+
     L.map(c=>'<label><input type="checkbox" data-mf="'+d+'" data-v="'+esc(c)+'"'+(sel.includes(c)?" checked":"")+'> '+esc(c)+'<span class="n">'+(n[c]||0)+'</span></label>').join("")+'</div></details>'}
-function compPicker(){return mfPicker("comp")+mfPicker("fp")}
+function compPicker(){return mfPicker("comp")+mfPicker("fp")+mfPicker("venc")}
 function compNote(){const ps=Object.keys(MF).filter(d=>filt[d].length);if(!ps.length)return '';
   return '<div class="muted" style="font-size:13px">Mostrando solo: '+ps.map(d=>'<b>'+filt[d].map(esc).join(", ")+'</b> · <a href="#" data-act="mfall" data-x="'+d+'">'+MF[d].ver+'</a>').join(" &nbsp;|&nbsp; ")+'</div>'}
 function list(col){
