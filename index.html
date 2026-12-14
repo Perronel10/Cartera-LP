@@ -596,7 +596,8 @@ function compOkCol(col,x){if(!anyMF())return true;
   if(col==="cobranzas"||col==="siniestros")return compOk(byId("polizas",x.polizaId));
   if(col==="clientes")return S.polizas.some(p=>p.clienteId===x.id&&compOk(p));
   return true}
-function mfPicker(d){const M=MF[d],n={};S.polizas.forEach(p=>{const k=M.key(p);n[k]=(n[k]||0)+1});
+// Los números de cada opción cuentan solo las pólizas que pasan los OTROS filtros (ej. con Mercantil elegida, las formas de pago cuentan solo Mercantil).
+function mfPicker(d){const M=MF[d],n={};S.polizas.forEach(p=>{const k=M.key(p);if(!(k in n))n[k]=0;if(Object.keys(MF).every(e=>e===d||!filt[e].length||filt[e].includes(MF[e].key(p))))n[k]++});
   const L=M.orden?M.orden.concat(n[M.sin]?[M.sin]:[]):Object.keys(n).sort((a,b)=>a===M.sin?1:b===M.sin?-1:a.localeCompare(b));
   filt[d].forEach(c=>{if(!L.includes(c))L.push(c)});const sel=filt[d];
   const lbl=!sel.length?M.todas:sel.length===1?M.uno+sel[0]:M.varios+sel.length;
