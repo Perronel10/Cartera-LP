@@ -877,7 +877,7 @@ function tablero(){
   const renov=m=>S.polizas.filter(p=>p.renovacion==="Renovada"&&(p.fechaRenov||"").slice(0,7)===m);
   const bajas=m=>S.polizas.filter(p=>(p.estado==="Anulada"||p.renovacion==="Perdida"||p.renovacion==="No renueva")&&(p.fechaBaja||"").slice(0,7)===m);
   const meses=[];{let k=mk;for(let i=0;i<6;i++){meses.unshift(k);k=prevMes(k)}}
-  let h='<div class="toolbar"><h1>Tablero</h1><button type="button" class="sm" data-act="backup">Descargar respaldo Excel</button>'+(me.owner?'<label class="btn sm" style="cursor:pointer">Cargar datos (.json)<input type="file" id="rstFile" accept=".json,application/json" hidden></label>':'')+'</div>';
+  let h='<div class="toolbar"><h1>Tablero</h1><button type="button" class="sm" data-act="backup">Descargar respaldo Excel</button>'+(me.owner?'<label class="btn sm" style="cursor:pointer">Cargar datos (.json)<input type="file" id="rstFile" accept=".json,application/json" hidden></label><button type="button" class="sm danger" data-act="vaciar">Vaciar cartera…</button>':'')+'</div>';
   h+='<div class="kpis">'+kpi("Pólizas vigentes",vig.length,new Set(vig.map(p=>p.clienteId)).size+" clientes")+kpi("Altas "+mesLabel(mk),altas(mk).length,"mes anterior: "+altas(pm).length)+kpi("Renovadas "+mesLabel(mk),renov(mk).length,"pendientes: "+renovPend().length)+kpi("Bajas "+mesLabel(mk),bajas(mk).length,"mes anterior: "+bajas(pm).length,bajas(mk).length>0)+'</div>';
   h+='<div class="grid2">'+tbl("Cartera por compañía",agg("compania"))+tbl("Cartera por ramo",agg("ramo"))+'</div>';
   h+='<section class="panel" style="margin-top:14px"><header><h2>Altas y bajas, últimos 6 meses</h2></header><div class="tablewrap" style="border:0"><table style="min-width:0"><thead><tr><th>Mes</th><th class="num">Altas</th><th class="num">Renovadas</th><th class="num">Bajas</th><th class="num">Neto</th></tr></thead><tbody>'+meses.map(m=>{const a=altas(m).length,r=renov(m).length,b=bajas(m).length;return '<tr><td>'+mesLabel(m)+'</td><td class="num">'+a+'</td><td class="num">'+r+'</td><td class="num">'+b+'</td><td class="num">'+(a-b>0?"+":"")+(a-b)+'</td></tr>'}).join("")+'</tbody></table></div><div class="muted" style="padding:8px 16px 12px;font-size:12.5px">Altas: pólizas nuevas por inicio de vigencia (sin las renovaciones). Bajas: anuladas o perdidas, desde que se marcan en la app.</div></section>';
@@ -910,6 +910,21 @@ function impRender(){const b=$("#impRes");if(!b)return;if(!impRows){b.innerHTML=
 function impOpen(){const d=$("#impDlg");impRows=null;$("#impTxt").value="";$("#impFile").value="";impRender();d.showModal()}
 
 // --- respaldo
+// Respaldo completo en .json (se puede volver a cargar con "Cargar datos (.json)").
+function backupJSON(){const o={};["clientes","polizas","cobranzas","oportunidades","siniestros","recordatorios"].forEach(c=>{o[c]=S[c].map(x=>Object.assign({},x))});
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:"application/json"}));a.download="cartera-lp-respaldo-completo-"+todayISO()+".json";a.click()}
+// Vaciar cartera (solo Leandro): baja respaldo .json y Excel y después borra clientes, pólizas, cobranzas y recordatorios
+// (y, si se confirma, oportunidades y siniestros). No toca la configuración del Tablero ni las comisiones.
+async function vaciarCartera(){if(!me.owner)return;
+  const n=c=>S[c].length;
+  if(!confirm("Primero se van a descargar dos respaldos (completo .json y Excel). Después se borran "+n("clientes")+" clientes, "+n("polizas")+" pólizas, "+n("cobranzas")+" cuotas y "+n("recordatorios")+" recordatorios. La configuración y las comisiones no se tocan. ¿Seguimos?"))return;
+  backupJSON();await backup();
+  const extra=(n("oportunidades")||n("siniestros"))&&confirm("¿Borrar también "+n("oportunidades")+" oportunidades y "+n("siniestros")+" siniestros?\n\nAceptar = sí, borrarlos. Cancelar = dejarlos.");
+  const w=prompt("Fijate que se hayan descargado los respaldos. Para vaciar la cartera escribí BORRAR:");
+  if((w||"").trim().toUpperCase()!=="BORRAR"){toast("No se borró nada");return}
+  const cols=["cobranzas","recordatorios","polizas","clientes"].concat(extra?["oportunidades","siniestros"]:[]);
+  try{let k=0,tot=0,b=db.batch();for(const c of cols)for(const x of S[c].slice()){b.delete(db.collection(c).doc(x.id));k++;tot++;if(k>=400){await b.commit();b=db.batch();k=0;toast("Borrando… "+tot)}}
+    if(k)await b.commit();toast("Listo: cartera vacía ("+tot+" registros borrados)")}catch(er){err(er)}}
 async function backup(){try{const X=await loadXLSX();const wb=X.utils.book_new();
   const cn=id=>cliName(id);const pol=id=>{const p=byId("polizas",id)||{};return p};
   const sheets={Clientes:S.clientes.map(c=>({Cuenta:c.nroCuenta,Nombre:c.nombre,Tipo:c.tipo,DNI:c.dni,Telefono:c.telefono,Telefono2:c.telefono2,Email:c.email,Localidad:c.localidad,Nacimiento:c.nacimiento,Responsable:c.responsable,UltimoContacto:c.ultimoContacto,Notas:c.notas})),
@@ -998,6 +1013,7 @@ document.addEventListener("click",async e=>{
     const pol=Object.assign({},(COM||{}).porPoliza||{},{[pp.id]:+pc});await comSave({porPoliza:pol});toast("Guardado")}
   else if(act==="compoldel"){const pol=Object.assign({},(COM||{}).porPoliza||{});delete pol[id];await comSave({porPoliza:pol})}
   else if(act==="backup"){backup()}
+  else if(act==="vaciar"){vaciarCartera()}
   else if(act==="kitprint"){try{window.print()}catch(e){toast("Usá Ctrl+P para imprimir o guardar en PDF")}}
   else if(act==="kitcopy"){const m=($("#kitTxt")||{}).value||"";try{await navigator.clipboard.writeText(m);toast("Texto copiado")}catch(er){$("#kitTxt").select();toast("Seleccioné el texto: copialo con Ctrl+C")}}
   else if(act==="impopen"){impOpen()}
