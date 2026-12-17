@@ -205,8 +205,9 @@ label.fld{font-size:12px;font-weight:600;color:var(--ink-2)}
 <script>
 (function(){
 const RESP=["Leandro","Vera"];
-const RAMOS=["Auto","Moto","Hogar","Incendio","Vida","Accidentes personales","Responsabilidad civil","Integral de comercio","Consorcio","ART","Caución","Salud","Otro"];
-const COMPANIAS=["Mercantil Andina","Galicia Seguros","ATM Seguros","La Holando","La Equitativa del Plata","Nación Seguros","Federación Patronal","San Cristóbal","Sancor","Rivadavia","La Segunda","Allianz","Zurich","Mapfre"];
+const RAMOS=["Auto","Moto","Hogar","Incendio","Vida","Accidentes personales","Responsabilidad civil","Integral de comercio","Consorcio","Riesgos varios","ART","Caución","Salud","Otro"];
+const COMPANIAS=["Mercantil Andina","La Equitativa","La Holando","ATM","Galicia Seguros","Federación Patronal","Digna","Meridional Seguros"];
+const FORMAS_PAGO=["Débito","Tarjeta","Pago manual"];
 const ESTADO_POL=["Solicitada","En emisión","Observada","Emitida","Anulada"];
 const RENOV=["Pendiente","Cotizada","Enviada al cliente","Renovada","Perdida"];
 const CERR=["Renovada","Perdida","No renueva"];
@@ -227,6 +228,7 @@ const DOCS_EMISION={
  "Responsabilidad civil":["DNI / CUIT","Actividad o profesión (matrícula si corresponde)","Suma asegurada","Medio de pago (tarjeta o CBU)","Solicitud firmada"],
  "Consorcio":["CUIT del consorcio","Datos del administrador","Domicilio del edificio","Cantidad de unidades y metros cuadrados","Sumas aseguradas (edificio, RC, cristales)","Medio de pago","Solicitud firmada"],
  "Salud":["DNI de cada integrante","Declaración jurada de salud","Medio de pago","Solicitud firmada"],
+ "Riesgos varios":["DNI / CUIT","Datos del bien asegurado","Suma asegurada","Medio de pago","Solicitud firmada"],
  "Otro":["DNI / CUIT","Datos del riesgo","Medio de pago","Solicitud firmada"]};
 const TIPOS_STRO=["Choque / daños parciales","Choque con lesiones","Robo total","Robo parcial","Granizo","Rotura de cristales","Incendio","Robo en hogar / comercio","Daños por agua","Responsabilidad civil","Accidente personal / vida","Otro"];
 const ESTADOS_STRO=["Denunciado","Falta documentación","En análisis","Inspección / peritaje","En liquidación","Pagado","Rechazado","Cerrado"];
@@ -275,7 +277,7 @@ const SCHEMA={
  polizas:{one:"póliza",title:p=>(p.ramo||"Póliza")+" · "+cliName(p.clienteId),fields:[
   {k:"clienteId",l:"Cliente",t:"ref",ref:"clientes",req:1,full:1},
   {k:"ramo",l:"Ramo",t:"select",o:RAMOS,req:1},
-  {k:"compania",l:"Compañía",t:"text",list:"companias"},
+  {k:"compania",l:"Compañía",t:"select",o:COMPANIAS},
   {k:"numero",l:"Nº de póliza",t:"text"},
   {k:"bien",l:"Bien asegurado",t:"text"},
   {k:"cobertura",l:"Cobertura",t:"text",full:1},
@@ -285,7 +287,7 @@ const SCHEMA={
   {k:"vigHasta",l:"Vigencia hasta",t:"date"},
   {k:"premio",l:"Premio mensual ($)",t:"number"},
   {k:"diaCuota",l:"La cuota vence el día (1 a 31)",t:"number"},
-  {k:"formaPago",l:"Forma de pago",t:"select",o:["Débito tarjeta","Débito CBU","Débito","Pago manual","Contado"]},
+  {k:"formaPago",l:"Forma de pago",t:"select",o:FORMAS_PAGO},
   {k:"renovacion",l:"Renovación",t:"select",o:RENOV},
   {k:"responsable",l:"Responsable",t:"select",o:RESP},
   {k:"enviada",l:"Póliza enviada al cliente",t:"check",full:1},
@@ -586,8 +588,8 @@ const TRAMOS=["Del 1 al 10","Del 11 al 20","Del 21 a fin de mes"];
 function diaVenc(p){if(!p)return 0;const dc=diaCuotaDe(p);if(dc&&dc.d)return dc.d;return p.vigHasta?+p.vigHasta.slice(8,10):0}
 function tramoVenc(p){const d=diaVenc(p);return !d?"Sin día de vencimiento":d<=10?TRAMOS[0]:d<=20?TRAMOS[1]:TRAMOS[2]}
 const MF={
- comp:{key:p=>((p&&p.compania)||"").trim()||"Sin compañía",sin:"Sin compañía",todas:"Compañía: todas",uno:"Compañía: ",varios:"Compañías: ",tit:"Buscar por compañía",ver:"ver todas las compañías"},
- fp:{key:p=>((p&&p.formaPago)||"").trim()||"Sin dato",sin:"Sin dato",todas:"Forma de pago: todas",uno:"Pago: ",varios:"Formas de pago: ",tit:"Buscar por forma de pago",ver:"ver todas las formas de pago"},
+ comp:{key:p=>((p&&p.compania)||"").trim()||"Sin compañía",sin:"Sin compañía",orden:COMPANIAS,todas:"Compañía: todas",uno:"Compañía: ",varios:"Compañías: ",tit:"Buscar por compañía",ver:"ver todas las compañías"},
+ fp:{key:p=>((p&&p.formaPago)||"").trim()||"Sin dato",sin:"Sin dato",orden:FORMAS_PAGO,todas:"Forma de pago: todas",uno:"Pago: ",varios:"Formas de pago: ",tit:"Buscar por forma de pago",ver:"ver todas las formas de pago"},
  venc:{key:p=>tramoVenc(p),sin:"Sin día de vencimiento",orden:TRAMOS,todas:"Vencimiento: todos",uno:"Vence: ",varios:"Vencimientos: ",tit:"Buscar por día del mes en que vence",ver:"ver todos los vencimientos"}};
 function compOk(p){return Object.keys(MF).every(d=>!filt[d].length||filt[d].includes(MF[d].key(p)))}
 function anyMF(){return Object.keys(MF).some(d=>filt[d].length)}
@@ -598,7 +600,7 @@ function compOkCol(col,x){if(!anyMF())return true;
   return true}
 // Los números de cada opción cuentan solo las pólizas que pasan los OTROS filtros (ej. con Mercantil elegida, las formas de pago cuentan solo Mercantil).
 function mfPicker(d){const M=MF[d],n={};S.polizas.forEach(p=>{const k=M.key(p);if(!(k in n))n[k]=0;if(Object.keys(MF).every(e=>e===d||!filt[e].length||filt[e].includes(MF[e].key(p))))n[k]++});
-  const L=M.orden?M.orden.concat(n[M.sin]?[M.sin]:[]):Object.keys(n).sort((a,b)=>a===M.sin?1:b===M.sin?-1:a.localeCompare(b));
+  const L=M.orden?M.orden.concat(Object.keys(n).filter(k=>!M.orden.includes(k)&&k!==M.sin).sort(),n[M.sin]?[M.sin]:[]):Object.keys(n).sort((a,b)=>a===M.sin?1:b===M.sin?-1:a.localeCompare(b));
   filt[d].forEach(c=>{if(!L.includes(c))L.push(c)});const sel=filt[d];
   const lbl=!sel.length?M.todas:sel.length===1?M.uno+sel[0]:M.varios+sel.length;
   return '<details class="comp'+(sel.length?" on":"")+'" id="dd_'+d+'"'+(filt.open===d?" open":"")+'><summary class="btn" title="'+M.tit+'">'+esc(lbl)+' ▾</summary><div class="dd"><div class="top"><span>Elegí una o varias</span>'+(sel.length?'<button type="button" class="sm" data-act="mfall" data-x="'+d+'">Ver todas</button>':'')+'</div>'+
@@ -647,7 +649,7 @@ function openForm(col,id,preset){
 }
 function field(f,v){
   const id="f_"+f.k,cls="fld"+(f.full?" full":""),lab='<label for="'+id+'">'+f.l+(f.req?" *":"")+'</label>';
-  if(f.t==="select")return '<div class="'+cls+'">'+lab+'<select id="'+id+'"><option value="">—</option>'+f.o.map(o=>'<option'+(o===v?" selected":"")+'>'+esc(o)+'</option>').join("")+'</select></div>';
+  if(f.t==="select")return '<div class="'+cls+'">'+lab+'<select id="'+id+'"><option value="">—</option>'+(v&&!f.o.includes(v)?[v]:[]).concat(f.o).map(o=>'<option'+(o===v?" selected":"")+'>'+esc(o)+'</option>').join("")+'</select></div>';
   if(f.t==="ref"){const opts=S[f.ref].slice().sort((a,b)=>(f.ref==="clientes"?(a.nombre||"").localeCompare(b.nombre||""):polABC(a,b)));
     return '<div class="'+cls+'">'+lab+'<select id="'+id+'"><option value="">'+(f.req?"Elegí…":"—")+'</option>'+opts.map(o=>'<option value="'+esc(o.id)+'"'+(o.id===v?" selected":"")+'>'+esc(f.ref==="clientes"?o.nombre:polName(o.id)+(o.numero?" · Nº "+o.numero:""))+'</option>').join("")+'</select></div>'}
   if(f.t==="multi")return '<div class="'+cls+'"><span class="lab">'+f.l+'</span><div class="checks">'+f.o.map((o,i)=>'<label><input type="checkbox" id="'+id+'_'+i+'" value="'+esc(o)+'"'+((v||[]).includes(o)?" checked":"")+'>'+esc(o)+'</label>').join("")+'</div></div>';
@@ -882,7 +884,7 @@ function tablero(){
   h+='<div class="grid2">'+tbl("Cartera por compañía",agg("compania"))+tbl("Cartera por ramo",agg("ramo"))+'</div>';
   h+='<section class="panel" style="margin-top:14px"><header><h2>Altas y bajas, últimos 6 meses</h2></header><div class="tablewrap" style="border:0"><table style="min-width:0"><thead><tr><th>Mes</th><th class="num">Altas</th><th class="num">Renovadas</th><th class="num">Bajas</th><th class="num">Neto</th></tr></thead><tbody>'+meses.map(m=>{const a=altas(m).length,r=renov(m).length,b=bajas(m).length;return '<tr><td>'+mesLabel(m)+'</td><td class="num">'+a+'</td><td class="num">'+r+'</td><td class="num">'+b+'</td><td class="num">'+(a-b>0?"+":"")+(a-b)+'</td></tr>'}).join("")+'</tbody></table></div><div class="muted" style="padding:8px 16px 12px;font-size:12.5px">Altas: pólizas nuevas por inicio de vigencia (sin las renovaciones). Bajas: anuladas o perdidas, desde que se marcan en la app.</div></section>';
   // datos para el kit
-  const comps=[...new Set(S.polizas.map(p=>p.compania).filter(Boolean))].sort();const Y=yo();
+  const comps=[...new Set(COMPANIAS.concat(S.polizas.map(p=>p.compania).filter(Boolean)))];const Y=yo();
   h+='<section class="panel" style="margin-top:14px"><header><h2>Teléfonos útiles para el kit de bienvenida</h2></header><div class="muted" style="padding:10px 16px 0;font-size:12.5px">Cargalos una vez y salen solos en el kit de cada póliza. Copiá los números de la web o la póliza de cada compañía.</div><div style="padding:12px 16px;display:grid;gap:10px">'+
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px"><label class="fld">Tu nombre en el kit<input data-cfgyo="nombre" value="'+esc(Y.nombre)+'"></label><label class="fld">Tu teléfono / WhatsApp<input data-cfgyo="telefono" value="'+esc(Y.telefono)+'"></label><label class="fld">Tu mail<input data-cfgyo="email" value="'+esc(Y.email)+'"></label></div>'+
     comps.map(n=>{const ci=compInfo(n);return '<div style="display:grid;grid-template-columns:minmax(140px,1fr) repeat(3,minmax(140px,1fr));gap:8px;align-items:end"><b style="font-size:14px;padding-bottom:8px">'+esc(n)+'</b><label class="fld">Auxilio mecánico<input data-cfgc="'+esc(n)+'" data-k="auxilio" value="'+esc(ci.auxilio||"")+'"></label><label class="fld">Denuncia de siniestros<input data-cfgc="'+esc(n)+'" data-k="siniestros" value="'+esc(ci.siniestros||"")+'"></label><label class="fld">Web / app<input data-cfgc="'+esc(n)+'" data-k="web" value="'+esc(ci.web||"")+'"></label></div>'}).join("")+'</div></section>';
