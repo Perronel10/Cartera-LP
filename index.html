@@ -392,7 +392,7 @@ function cobVencida(c){return c.estado!=="Pagada"&&c.vencimiento&&days(c.vencimi
 // (Galicia "Deuda vencida", Federación Patronal "Saldo vencido", La Holando "Cuotas vencidas impagas") o, en Pago manual, las cuotas atrasadas.
 function parseMonto(t){return +String(t).replace(/\./g,"").replace(",",".")||0}
 function deudaNotas(p){const n=(p&&p.notas)||"";const m=/Deuda vencida:\s*\$\s*([\d.,]+)/i.exec(n)||/Saldo vencido:\s*\$\s*([\d.,]+)/i.exec(n)||/Cuotas vencidas impagas:\s*\d+\s*\(saldo\s*\$\s*([\d.,]+)\)/i.exec(n);return m?parseMonto(m[1]):null}
-function cobAtrasadas(p){return esManual(p)?S.cobranzas.filter(k=>k.polizaId===p.id&&cobVencida(k)):[]}
+function cobAtrasadas(p){return esManual(p)?S.cobranzas.filter(k=>k.polizaId===p.id&&cobVencida(k)&&(k.vencimiento||"")>=COB_DESDE):[]}
 function deudaDe(p){if(!p||p.estado==="Anulada")return 0;if(p.deuda!=null&&p.deuda!=="")return +p.deuda||0;const n=deudaNotas(p);if(n!=null)return n;return cobAtrasadas(p).reduce((a,k)=>a+(+k.importe||+p.premio||0),0)}
 function conDeuda(p){return deudaDe(p)>0}
 function deudaChip(p){const d=deudaDe(p);return d>0?' <span class="chip bad" title="Deuda vencida">debe '+money(d)+'</span>':''}
@@ -400,6 +400,9 @@ function deudaChip(p){const d=deudaDe(p);return d>0?' <span class="chip bad" tit
 function diaTxt(p){const dc=p&&diaCuotaDe(p);return dc&&dc.d?'<b>Día '+dc.d+'</b>':''}
 function diaVig(p){const d=diaTxt(p);return (d?d+' <span class="muted" style="font-size:12px">· fin vig. '+fdate(p.vigHasta)+'</span>':'vence '+fdate(p.vigHasta))}
 // ---------- cobranza de Pago manual del mes (tilde "Cobrada" por cuota, guardada como cuota en Cobranzas)
+// El seguimiento de cobranza arranca en enero 2027: las cuotas anteriores no cuentan como atrasadas ni sin cobrar.
+const COB_DESDE="2027-01";
+function mesCob(){const m=todayISO().slice(0,7);return m<COB_DESDE?COB_DESDE:m}
 function cuotaMes(p,mk){const dc=diaCuotaDe(p);if(!dc||!dc.d)return null;const [y,m]=mk.split("-").map(Number);return isoOf(y,m-1,dc.d)}
 function cobMes(p,mk){return S.cobranzas.find(k=>k.polizaId===p.id&&(k.vencimiento||"").slice(0,7)===mk)}
 function cobradaMes(p,mk){const k=cobMes(p,mk);return !!(k&&k.estado==="Pagada")}
@@ -538,20 +541,20 @@ function panel(){
   return h;
 }
 // Cobranza de Pago manual: cuánto vence esta semana, cuánto ya se cobró y cuánto falta del mes, con tilde "Cobrada".
-function cobranzaHoy(){const hoy=todayISO(),mk=hoy.slice(0,7),lim=addDaysISO(hoy,7);
+function cobranzaHoy(){const hoy=todayISO(),mk=mesCob(),lim=addDaysISO(hoy,7),antes=hoy.slice(0,7)<COB_DESDE;
   const mes=cuotasManualMes(mk);if(!mes.length&&!S.polizas.some(esManual))return '';
-  const todas=mes.concat(cuotasManualMes(mesSig(mk)));
+  const todas=antes?mes:mes.concat(cuotasManualMes(mesSig(mk)));
   const sem=todas.filter(x=>x.venc>=hoy&&x.venc<=lim),atr=mes.filter(x=>x.venc<hoy&&!x.ok);
   const lista=sem.sort((a,b)=>polABC(a.p,b.p)||a.venc.localeCompare(b.venc)),MAX=12;
   const cob=mes.filter(x=>x.ok),falta=mes.filter(x=>!x.ok),sinImp=falta.filter(x=>!x.monto).length;
   const sum=a=>a.reduce((t,x)=>t+x.monto,0);const nm=MESES_L[+mk.slice(5)-1];
   let h='<section class="panel cobhoy"><header><h2>Cobranza de Pago manual</h2><span class="muted" style="font-size:12px">'+nm+' · cupón</span><a class="go" href="#manual">Ver todo</a></header>';
   h+='<div class="kpis mini">'+kpi("Vencen esta semana",sem.length,sem.filter(x=>x.ok).length+" ya cobrada"+(sem.filter(x=>x.ok).length===1?"":"s"))+kpi("Cobradas en "+nm,cob.length+" de "+mes.length,money(sum(cob)))+kpi("Falta cobrar",money(sum(falta)),falta.length+" cuota"+(falta.length===1?"":"s")+(sinImp?" · "+sinImp+" sin importe":""),falta.length>0&&atr.length>0)+kpi("Atrasadas",atr.length,atr.length?"del mes, sin cobrar":"al día",atr.length>0)+'</div>';
-  h+='<div class="muted" style="font-size:12.5px;padding:4px 16px 0">Cuotas que vencen en los próximos 7 días, de la A a la Z. Tocá el tilde cuando la cobres.'+(atr.length?' Las '+atr.length+' atrasadas del mes las ves y las tildás en <a href="#manual" data-act="versincob">Pago manual</a>.':'')+'</div>';
+  h+='<div class="muted" style="font-size:12.5px;padding:4px 16px 0">'+(antes?'El seguimiento de cobranza arranca el <b>1 de enero</b>: las cuotas de diciembre no cuentan. Los números de arriba son los de enero. ':'')+'Cuotas que vencen en los próximos 7 días, de la A a la Z. Tocá el tilde cuando la cobres.'+(atr.length?' Las '+atr.length+' atrasadas del mes las ves y las tildás en <a href="#manual" data-act="versincob">Pago manual</a>.':'')+'</div>';
   h+=lista.length?'<ul class="rows">'+lista.slice(0,MAX).map(x=>{const c=byId("clientes",x.p.clienteId)||{},d=days(x.venc);
     const ch=x.ok?'':'<span class="chip '+(d<0?"bad":d<=2?"warn":"acc")+'">'+(d<0?"atrasada "+(-d)+" d":d===0?"vence hoy":"en "+d+" d")+'</span>';
     return li(esc(c.nombre||"Sin cliente")+' '+ch,diaTxt(x.p)+' <span class="muted" style="font-size:12px">· '+fdate(x.venc)+'</span> · '+esc([x.p.ramo,x.p.compania,x.p.bien].filter(Boolean).join(" · "))+' · <span class="mono">'+(x.monto?money(x.monto):"sin importe")+'</span>',
-      tildeCob(x.p,x.mk)+(x.ok?'':waBtn(c.telefono,"Hola "+first(c.pila||c.nombre)+"! Te escribo de LP Seguros para recordarte que "+(d<0?"figura impaga la cuota de tu seguro que venció el "+fdate(x.venc):"el "+fdate(x.venc)+" vence la cuota de tu seguro")+(x.p.ramo&&x.p.ramo!=="Otro"?" de "+x.p.ramo.toLowerCase():"")+(x.p.bien?" ("+x.p.bien+")":"")+(x.p.compania?" en "+x.p.compania:"")+(x.monto?" por "+money(x.monto):"")+". Si necesitás el cupón te lo paso por acá.")))}).join("")+'</ul>'+(lista.length>MAX?'<div class="empty">y '+(lista.length-MAX)+' más: <a href="#manual">ver todas en Pago manual</a></div>':''):'<div class="empty">No hay cuotas de cupón esta semana.</div>';
+      tildeCob(x.p,x.mk)+(x.ok?'':waBtn(c.telefono,"Hola "+first(c.pila||c.nombre)+"! Te escribo de LP Seguros para recordarte que "+(d<0?"figura impaga la cuota de tu seguro que venció el "+fdate(x.venc):"el "+fdate(x.venc)+" vence la cuota de tu seguro")+(x.p.ramo&&x.p.ramo!=="Otro"?" de "+x.p.ramo.toLowerCase():"")+(x.p.bien?" ("+x.p.bien+")":"")+(x.p.compania?" en "+x.p.compania:"")+(x.monto?" por "+money(x.monto):"")+". Si necesitás el cupón te lo paso por acá.")))}).join("")+'</ul>'+(lista.length>MAX?'<div class="empty">y '+(lista.length-MAX)+' más: <a href="#manual">ver todas en Pago manual</a></div>':''):'<div class="empty">'+(antes?'Desde el 1 de enero vas a ver acá las cuotas de cada semana para tildarlas.':'No hay cuotas de cupón esta semana.')+'</div>';
   return h+'</section>'}
 function kpi(l,v,s,alert){return '<div class="kpi'+(alert?" alert":"")+'"><span class="l">'+l+'</span><span class="v">'+v+'</span><span class="s">'+esc(s)+'</span></div>'}
 function box(title,sub,items,fn,go){return '<section class="panel"><header><h2>'+title+'</h2><span class="count">'+items.length+'</span>'+(sub?'<span class="muted" style="font-size:12px">'+sub+'</span>':'')+'<a class="go" href="#'+go+'">Ver todo</a></header>'+(items.length?'<ul class="rows">'+items.slice(0,8).map(fn).join("")+'</ul>'+(items.length>8?'<div class="empty">y '+(items.length-8)+' más</div>':''):'<div class="empty">Nada pendiente acá.</div>')+'</section>'}
@@ -1076,7 +1079,7 @@ function proxCuota(p){const hoy=todayISO();
     m++;if(m>11){m=0;y++}}
   return null}
 function pagoManual(){
-  const FM=["Vigentes","Sin cobrar este mes","Cobradas este mes","Todas"];const f=FM.includes(filt.f)?filt.f:"Vigentes";const q=filt.q.trim().toLowerCase();const mkH=mesHoy(),hoyI=todayISO();
+  const FM=["Vigentes","Sin cobrar este mes","Cobradas este mes","Todas"];const f=FM.includes(filt.f)?filt.f:"Vigentes";const q=filt.q.trim().toLowerCase();const mkH=mesCob(),hoyI=todayISO();
   const cuMes=p=>{const v=cuotaMes(p,mkH);return v&&vigente(p)&&(!p.vigHasta||v<=p.vigHasta)?v:null};
   const match=p=>compOk(p)&&(!q||[cliName(p.clienteId),p.ramo,p.compania,p.bien,p.numero].join(" ").toLowerCase().includes(q));
   let h='<div class="toolbar"><h1>Pago manual</h1><input type="search" id="q" placeholder="Buscar asegurado, patente, póliza…" aria-label="Buscar" value="'+esc(filt.q)+'"><select id="f" aria-label="Filtro">'+FM.map(o=>'<option'+(o===f?" selected":"")+'>'+o+'</option>').join("")+'</select>'+compPicker()+'</div>'+compNote();
