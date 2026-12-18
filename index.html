@@ -591,7 +591,7 @@ const LIST={
  polizas:{h:["Cliente","Enviada","Ramo","Compañía","Cobertura","Estado","Vence","Renovación","Premio/mes"],filter:["Todas","Vigentes","En emisión","Vencen en 45 días","Enviadas al asegurado","Sin enviar al asegurado","Anuladas"],
   test:(p,f)=>f==="Vigentes"?vigente(p):f==="En emisión"?["Solicitada","En emisión","Observada"].includes(p.estado||"Solicitada"):f==="Vencen en 45 días"?(p.vigHasta&&days(p.vigHasta)>=0&&days(p.vigHasta)<=45):f==="Enviadas al asegurado"?(p.estado==="Emitida"&&enviadaOk(p)):f==="Sin enviar al asegurado"?(p.estado==="Emitida"&&!enviadaOk(p)):f==="Anuladas"?p.estado==="Anulada":true,
   sort:polABC,
-  row:p=>{const st=p.estado||"Solicitada";const d=days(p.vigHasta);return [esc(cliName(p.clienteId))+((p.archivos||[]).length?' <span class="chip" title="Archivos adjuntos">📎 '+p.archivos.length+'</span>':''),st==="Emitida"?tildeEnv(p):'<span class="muted">—</span>',esc(p.ramo||"—"),esc(p.compania||"—"),esc(p.cobertura||"—"),'<span class="chip '+(st==="Emitida"?"ok":st==="Anulada"||st==="Observada"?"bad":"warn")+'">'+esc(st)+'</span>',fdate(p.vigHasta)+(d!=null&&d>=0&&d<=45?' <span class="chip warn">'+d+' d</span>':''),esc(p.renovacion||"—"),{n:money(p.premio)}]}},
+  row:p=>{const st=p.estado||"Solicitada";const d=days(p.vigHasta);return [esc(cliName(p.clienteId))+((p.archivos||[]).length?' <span class="chip" title="Archivos adjuntos">📎 '+p.archivos.length+'</span>':''),st==="Emitida"?tildeEnv(p):'<span class="muted">—</span>',esc(p.ramo||"—"),esc(p.compania||"—"),esc(p.cobertura||"—"),'<span class="chip '+(st==="Emitida"?"ok":st==="Anulada"||st==="Observada"?"bad":"warn")+'">'+esc(st)+'</span>',venceCol(p,d),esc(p.renovacion||"—"),{n:money(p.premio)}]}},
  cobranzas:{h:["Cliente","Póliza","Vencimiento","Importe","Estado",""],filter:["Pendientes","Atrasadas","Vencen esta semana","Avisadas","Pagadas","Todas"],
   test:(c,f)=>f==="Pendientes"?c.estado!=="Pagada":f==="Atrasadas"?cobVencida(c):f==="Vencen esta semana"?(c.estado!=="Pagada"&&c.vencimiento&&days(c.vencimiento)>=0&&days(c.vencimiento)<=7):f==="Avisadas"?c.estado==="Avisado":f==="Pagadas"?c.estado==="Pagada":true,
   sort:cobABC,
@@ -614,6 +614,8 @@ function searchText(col,x){if(col==="siniestros")return Object.values(x).filter(
 // ---------- filtros de selección múltiple: compañía, forma de pago y día de vencimiento (se mantienen al cambiar de pestaña)
 // Día de vencimiento: el de la cuota (diaCuota, o el que se deduce para Pago manual); si no hay, el día de fin de vigencia.
 const TRAMOS=["Del 1 al 10","Del 11 al 20","Del 21 a fin de mes"];
+// Columna Vence de Pólizas: el día de la cuota (ej. "Día 17") y abajo, chico, el fin de vigencia.
+function venceCol(p,d){const ch=(d!=null&&d>=0&&d<=45?' <span class="chip warn">'+d+' d</span>':'');if(+p.diaCuota)return '<b>Día '+(+p.diaCuota)+'</b><div class="muted" style="font-size:12px;white-space:nowrap">Fin vig. '+fdate(p.vigHasta)+ch+'</div>';return fdate(p.vigHasta)+ch}
 function diaVenc(p){if(!p)return 0;const dc=diaCuotaDe(p);if(dc&&dc.d)return dc.d;return p.vigHasta?+p.vigHasta.slice(8,10):0}
 function tramoVenc(p){const d=diaVenc(p);return !d?"Sin día de vencimiento":d<=10?TRAMOS[0]:d<=20?TRAMOS[1]:TRAMOS[2]}
 const MF={
