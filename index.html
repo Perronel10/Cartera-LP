@@ -160,6 +160,10 @@ label.fld{font-size:12px;font-weight:600;color:var(--ink-2)}
 .loading{padding:40px 0;text-align:center;color:var(--ink-3)}
 @media (max-width:860px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:520px){.dbody{grid-template-columns:minmax(0,1fr)}.kpi .v{font-size:22px}.barrow{grid-template-columns:70px minmax(0,1fr) 150px}}
+.tilde{display:inline-flex;align-items:center;gap:6px;padding:4px 9px 4px 5px;border-radius:999px;font-size:12.5px;white-space:nowrap;background:transparent;border:1px solid var(--line,#d0d5dd);color:var(--ink-2,#555);cursor:pointer}
+.tilde .bx{width:18px;height:18px;border-radius:5px;border:2px solid currentColor;display:inline-grid;place-items:center;font-size:13px;font-weight:800;line-height:1}
+.tilde.on{background:var(--ok-soft,#e3f5ea);color:var(--ok,#18794e);border-color:transparent}
+.tilde.on .bx{background:var(--ok);border-color:var(--ok);color:var(--surface)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 
@@ -297,7 +301,7 @@ const SCHEMA={
   {k:"formaPago",l:"Forma de pago",t:"select",o:FORMAS_PAGO},
   {k:"renovacion",l:"Renovación",t:"select",o:RENOV},
   {k:"responsable",l:"Responsable",t:"select",o:RESP},
-  {k:"enviada",l:"Póliza enviada al cliente",t:"check",full:1},
+  {k:"enviada",l:"Póliza enviada al asegurado (se destilda sola cuando entra en renovación)",t:"check",full:1},
   {k:"docsEmision",l:"Documentación para emitir",t:"checklist",src:"ramo",map:"emision",full:1},
   {k:"archivos",l:"Archivos (póliza, frente, certificado de cobertura)",t:"files",full:1},
   {k:"notas",l:"Notas",t:"textarea",full:1}]},
@@ -358,6 +362,13 @@ const ABC=new Intl.Collator("es",{sensitivity:"base",numeric:true});
 function polABC(a,b){return ABC.compare(cliName(a.clienteId).trim(),cliName(b.clienteId).trim())||ABC.compare(a.ramo||"",b.ramo||"")||(a.vigHasta||"9").localeCompare(b.vigHasta||"9")}
 function cobABC(a,b){return polABC(byId("polizas",a.polizaId)||{},byId("polizas",b.polizaId)||{})||(a.vencimiento||"").localeCompare(b.vencimiento||"")}
 function polName(id){const p=byId("polizas",id);return p?(p.ramo||"Póliza")+" · "+cliName(p.clienteId):"Sin póliza"}
+// Tilde "póliza enviada al asegurado": vale para la vigencia actual. Se destilda solo cuando la póliza entra
+// en Renovaciones (30 días antes del fin de vigencia) o cuando cambia la vigencia (se renovó).
+function addDaysISO(iso,n){const d=new Date(iso+"T00:00:00");d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
+function enviadaOk(p){if(!p||!p.enviada)return false;if(!p.vigHasta)return true;if(p.enviadaVig&&p.enviadaVig!==p.vigHasta)return false;
+  return !(days(p.vigHasta)<=30&&(p.enviadaFecha||"")<addDaysISO(p.vigHasta,-30))}
+function sentData(p){return {enviada:true,enviadaFecha:todayISO(),enviadaVig:(p&&p.vigHasta)||"",updatedAt:new Date().toISOString()}}
+function tildeEnv(p){const ok=enviadaOk(p);return '<button type="button" class="tilde'+(ok?' on':'')+'" data-act="tgsent" data-id="'+esc(p.id)+'" aria-pressed="'+ok+'" title="'+(ok?'Enviada al asegurado el '+fdate(p.enviadaFecha)+'. Tocá para destildar':'Tocá cuando le mandes la póliza al asegurado')+'"><span class="bx">'+(ok?'✓':'')+'</span>'+(ok?(p.enviadaFecha?'Enviada '+fdate(p.enviadaFecha).slice(0,5):'Enviada'):'Sin enviar')+'</button>'}
 function vigente(p){return p.estado==="Emitida"&&(!p.vigHasta||days(p.vigHasta)>=0)}
 function impTxt(c){return +c.importe>0?" por "+money(c.importe):""}
 function impShow(c){return +c.importe>0?money(c.importe):"a cargar"}
@@ -412,6 +423,9 @@ async function save(col,id,data){
   if(col==="clientes"&&!data.nroCuenta)data.nroCuenta=nextNro();
   if(col==="polizas"){const old=id?byId("polizas",id)||{}:{};const t=todayISO();
     if(data.renovacion==="Renovada"&&old.renovacion!=="Renovada")data.fechaRenov=t;
+    const wasOk=id?enviadaOk(old):false;
+    if(data.enviada&&!wasOk){data.enviadaFecha=t;data.enviadaVig=data.vigHasta||""}
+    else if(data.enviada&&wasOk&&(data.vigHasta||"")!==(old.vigHasta||""))data.enviada=false;
     if((data.renovacion==="Perdida"&&old.renovacion!=="Perdida")||(data.estado==="Anulada"&&old.estado!=="Anulada"))data.fechaBaja=t;}
   if(id){await db.collection(col).doc(id).set(data)}else{data.createdAt=data.updatedAt;await db.collection(col).add(data)}
 }
@@ -441,7 +455,7 @@ function panel(){
   const renov=pols.filter(p=>p.estado==="Emitida"&&p.vigHasta&&days(p.vigHasta)>=-120&&days(p.vigHasta)<=45&&!CERR.includes(p.renovacion)).sort(polABC);
   const semana=S.cobranzas.filter(c=>c.estado!=="Pagada"&&c.vencimiento&&days(c.vencimiento)>=0&&days(c.vencimiento)<=7);
   const emis=pols.filter(p=>["Solicitada","En emisión","Observada"].includes(p.estado||"Solicitada"));
-  const sinEnviar=pols.filter(p=>p.estado==="Emitida"&&!p.enviada);
+  const sinEnviar=pols.filter(p=>p.estado==="Emitida"&&!enviadaOk(p));
   const contactar=S.clientes.filter(c=>(c.proximoContacto&&days(c.proximoContacto)<=0)||!c.ultimoContacto||days(c.ultimoContacto)<=-60).sort((a,b)=>(a.ultimoContacto||"").localeCompare(b.ultimoContacto||""));
   const cross=crossSell();
   const segs=S.oportunidades.filter(o=>!["Emitida","Perdida"].includes(o.etapa)&&o.fechaProximo&&days(o.fechaProximo)<=0);
@@ -566,10 +580,10 @@ const LIST={
   test:(c,f)=>f==="Sin contacto 60+ días"?(!c.ultimoContacto||days(c.ultimoContacto)<=-60):f==="Sin pólizas vigentes"?!ramosDe(c.id).length:f==="Con necesidades detectadas"?(c.necesidades||[]).length>0:true,
   sort:(a,b)=>(a.nombre||"").localeCompare(b.nombre||""),
   row:c=>{const r=ramosDe(c.id),pr=S.polizas.filter(p=>p.clienteId===c.id&&vigente(p)).reduce((a,p)=>a+(+p.premio||0),0);return ['<span class="mono">'+esc(c.nroCuenta||"—")+'</span>',esc(c.nombre)+(c.tipo&&c.tipo!=="Persona"?' <span class="chip">'+esc(c.tipo)+'</span>':''),esc(c.telefono||"—"),esc(r.join(", ")||"—"),{n:money(pr)},fdate(c.ultimoContacto),esc(c.responsable||"—")]}},
- polizas:{h:["Cliente","Ramo","Compañía","Cobertura","Estado","Vence","Renovación","Premio/mes"],filter:["Todas","Vigentes","En emisión","Vencen en 45 días","Emitidas sin enviar","Anuladas"],
-  test:(p,f)=>f==="Vigentes"?vigente(p):f==="En emisión"?["Solicitada","En emisión","Observada"].includes(p.estado||"Solicitada"):f==="Vencen en 45 días"?(p.vigHasta&&days(p.vigHasta)>=0&&days(p.vigHasta)<=45):f==="Emitidas sin enviar"?(p.estado==="Emitida"&&!p.enviada):f==="Anuladas"?p.estado==="Anulada":true,
+ polizas:{h:["Cliente","Enviada","Ramo","Compañía","Cobertura","Estado","Vence","Renovación","Premio/mes"],filter:["Todas","Vigentes","En emisión","Vencen en 45 días","Emitidas sin enviar","Anuladas"],
+  test:(p,f)=>f==="Vigentes"?vigente(p):f==="En emisión"?["Solicitada","En emisión","Observada"].includes(p.estado||"Solicitada"):f==="Vencen en 45 días"?(p.vigHasta&&days(p.vigHasta)>=0&&days(p.vigHasta)<=45):f==="Emitidas sin enviar"?(p.estado==="Emitida"&&!enviadaOk(p)):f==="Anuladas"?p.estado==="Anulada":true,
   sort:polABC,
-  row:p=>{const st=p.estado||"Solicitada";const d=days(p.vigHasta);return [esc(cliName(p.clienteId))+((p.archivos||[]).length?' <span class="chip" title="Archivos adjuntos">📎 '+p.archivos.length+'</span>':''),esc(p.ramo||"—"),esc(p.compania||"—"),esc(p.cobertura||"—"),'<span class="chip '+(st==="Emitida"?"ok":st==="Anulada"||st==="Observada"?"bad":"warn")+'">'+esc(st)+'</span>',fdate(p.vigHasta)+(d!=null&&d>=0&&d<=45?' <span class="chip warn">'+d+' d</span>':''),esc(p.renovacion||"—"),{n:money(p.premio)}]}},
+  row:p=>{const st=p.estado||"Solicitada";const d=days(p.vigHasta);return [esc(cliName(p.clienteId))+((p.archivos||[]).length?' <span class="chip" title="Archivos adjuntos">📎 '+p.archivos.length+'</span>':''),st==="Emitida"?tildeEnv(p):'<span class="muted">—</span>',esc(p.ramo||"—"),esc(p.compania||"—"),esc(p.cobertura||"—"),'<span class="chip '+(st==="Emitida"?"ok":st==="Anulada"||st==="Observada"?"bad":"warn")+'">'+esc(st)+'</span>',fdate(p.vigHasta)+(d!=null&&d>=0&&d<=45?' <span class="chip warn">'+d+' d</span>':''),esc(p.renovacion||"—"),{n:money(p.premio)}]}},
  cobranzas:{h:["Cliente","Póliza","Vencimiento","Importe","Estado",""],filter:["Pendientes","Atrasadas","Vencen esta semana","Avisadas","Pagadas","Todas"],
   test:(c,f)=>f==="Pendientes"?c.estado!=="Pagada":f==="Atrasadas"?cobVencida(c):f==="Vencen esta semana"?(c.estado!=="Pagada"&&c.vencimiento&&days(c.vencimiento)>=0&&days(c.vencimiento)<=7):f==="Avisadas"?c.estado==="Avisado":f==="Pagadas"?c.estado==="Pagada":true,
   sort:cobABC,
@@ -644,7 +658,7 @@ function openForm(col,id,preset){
   cur={col,id};
   $("#dTitle").textContent=id?sc.title(x):(col==="siniestros"||col==="clientes"?"Nuevo ":"Nueva ")+sc.one;
   $("#dDel").hidden=!id;$("#dKit").hidden=!(id&&col==="polizas");$("#dKit").onclick=()=>{$("#dlg").close();location.hash="kit-"+id};$("#dDel").classList.remove("armed");$("#dDel").textContent="Eliminar";
-  let h=sc.fields.map(f=>field(f,x[f.k])).join("");
+  let h=sc.fields.map(f=>field(f,col==="polizas"&&f.k==="enviada"?enviadaOk(x):x[f.k])).join("");
   h+='<datalist id="companias">'+COMPANIAS.map(c=>'<option value="'+esc(c)+'">').join("")+'</datalist>';
   if(id&&col==="clientes"){
     const ps=S.polizas.filter(p=>p.clienteId===id),os=S.oportunidades.filter(o=>o.clienteId===id);
@@ -787,7 +801,7 @@ function cuenta(id){
     return '<li><div class="main"><div class="t">'+esc(p.ramo||"Póliza")+(p.compania?' · '+esc(p.compania):'')+' <span class="chip '+(vigente(p)?"ok":st==="Anulada"||st==="Observada"?"bad":"warn")+'">'+(vigente(p)?"Vigente":esc(st))+'</span></div>'+
       '<div class="d">'+esc([p.cobertura,p.bien].filter(Boolean).join(" · ")||"Sin cobertura cargada")+'</div><div class="d">'+(p.numero?"Nº "+esc(p.numero)+" · ":"")+"vigencia "+fdate(p.vigDesde)+" al "+fdate(p.vigHasta)+" · <span class=mono>"+money(p.premio)+"</span>/mes</div>"+
       (fs.length?'<div class="d" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">'+fs.map(a=>'<a href="'+esc(fileHref(a))+'" target="_blank" rel="noopener">📎 '+esc(a.name||"archivo")+'</a>').join("")+'</div>':'')+
-      '</div><div class="acts">'+btn("Abrir","edit","polizas",p.id)+'</div></li>'}).join("")+'</ul>':'<div class="empty">Todavía no tiene pólizas. Cargá la primera con <b>+ Póliza</b>.</div>')+'</section>';
+      '</div><div class="acts">'+(st==="Emitida"?tildeEnv(p):'')+btn("Abrir","edit","polizas",p.id)+'</div></li>'}).join("")+'</ul>':'<div class="empty">Todavía no tiene pólizas. Cargá la primera con <b>+ Póliza</b>.</div>')+'</section>';
   // composer
   const msg=acc.draft!=null?acc.draft:buildMsg(c,items);
   h+='<section class="panel"><header><h2>Mandar al cliente</h2><span class="muted" style="font-size:12px">elegí qué incluir</span></header>'+
@@ -814,7 +828,7 @@ function alertas(){
     if(st==="Observada")add("bad","Emisión observada por la compañía",q,(p.ramo||"")+" · "+(p.compania||""),"polizas",p.id);
     if(["Solicitada","En emisión"].includes(st)&&p.fechaSolicitud&&days(p.fechaSolicitud)<=-5)add("warn","Emisión demorada ("+(-days(p.fechaSolicitud))+" días)",q,[p.ramo,p.compania].filter(Boolean).join(" · "),"polizas",p.id);
     if(["Solicitada","En emisión","Observada"].includes(st)){const f=docsFalta(p,"polizas");if(f.length)add("warn","Falta documentación para emitir ("+f.length+")",q,f.slice(0,3).join(", ")+(f.length>3?"…":""),"polizas",p.id)}
-    if(st==="Emitida"&&!p.enviada)add("warn","Póliza emitida sin enviar al cliente",q,(p.ramo||""),"polizas",p.id);
+    if(st==="Emitida"&&!enviadaOk(p))add("warn","Póliza emitida sin enviar al cliente",q,(p.ramo||""),"polizas",p.id);
   });
   S.cobranzas.forEach(k=>{if(k.estado==="Pagada"||!k.vencimiento)return;const d=days(k.vencimiento);const p=byId("polizas",k.polizaId)||{};
     if(d<=-15)add("bad","Cuota con "+(-d)+" días de atraso (riesgo de anulación)",cliName(p.clienteId),(p.ramo||"")+" · "+money(k.importe),"cobranzas",k.id);
@@ -1025,7 +1039,7 @@ document.addEventListener("click",async e=>{
   else if(act==="noop"){}
   else if(act==="mfall"){e.preventDefault();filt[x]=[];render()}
   else if(act==="desdeoff"){filt.desde=0;render()}
-  else if(act==="ren"){const pp=byId("polizas",id)||{};const d={renovacion:x};const tt=todayISO();if(x==="Renovada")d.fechaRenov=tt;if(x==="Perdida")d.fechaBaja=tt;await patch("polizas",id,d);
+  else if(act==="ren"){const pp=byId("polizas",id)||{};const d={renovacion:x};const tt=todayISO();if(x==="Renovada"){d.fechaRenov=tt;d.enviada=false}if(x==="Perdida")d.fechaBaja=tt;await patch("polizas",id,d);
     if(x==="Renovada"){toast("Renovada: cargá la nueva vigencia");setTimeout(()=>openForm("polizas",id),150)}else toast("Marcada: "+(x==="Enviada al cliente"?"enviada":x.toLowerCase()))}
   else if(act==="compol"){const v=$("#comPol").value,pc=$("#comPolPct").value;const pp=S.polizas.find(p=>v===cliName(p.clienteId)+" · "+(p.compania||"")+" · "+(p.numero||p.id));if(!pp||pc===""){toast("Elegí una póliza de la lista y el %");return}
     const pol=Object.assign({},(COM||{}).porPoliza||{},{[pp.id]:+pc});await comSave({porPoliza:pol});toast("Guardado")}
@@ -1045,7 +1059,8 @@ document.addEventListener("click",async e=>{
   else if(act==="manual"){await patch("polizas",id,{formaPago:"Pago manual",updatedAt:new Date().toISOString()});toast("Marcada como pago manual")}
   else if(act==="nomanual"){await patch("polizas",id,{formaPago:"",updatedAt:new Date().toISOString()});toast("Sacada de pago manual")}
   else if(act==="debito"){await patch("polizas",id,{formaPago:"Débito",updatedAt:new Date().toISOString()});toast("Marcada como débito")}
-  else if(act==="sent"){await patch("polizas",id,{enviada:true});toast("Marcada como enviada")}
+  else if(act==="sent"){await patch("polizas",id,sentData(byId("polizas",id)));toast("Marcada como enviada")}
+  else if(act==="tgsent"){const pp=byId("polizas",id);if(!pp)return;if(enviadaOk(pp)){await patch("polizas",id,{enviada:false,updatedAt:new Date().toISOString()});toast("Destildada: falta enviar")}else{await patch("polizas",id,sentData(pp));toast("✓ Póliza enviada al asegurado")}}
   else if(act==="touched"){await patch("clientes",id,{ultimoContacto:todayISO()});toast("Contacto registrado")}
   else if(act==="mkopp"){const c=byId("clientes",id)||{};openForm("oportunidades",null,Object.assign(defaults("oportunidades"),{clienteId:id,telefono:c.telefono||"",ramos:[x],etapa:"Contactado",proximoPaso:"Ofrecer "+x}))}
   else if(act==="rmfile"){cur.files.splice(+t.dataset.i,1);renderFiles()}
