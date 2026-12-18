@@ -104,6 +104,13 @@ details.comp .dd label:hover{background:var(--surface-2)}
 details.comp .dd input{width:auto}
 details.comp .dd .n{margin-left:auto;color:var(--ink-3);font-size:12px;font-family:var(--f-mono)}
 details.comp .dd .top{display:flex;gap:6px;justify-content:space-between;align-items:center;padding:0 2px 8px;border-bottom:1px solid var(--line);margin-bottom:6px;font-size:12.5px;color:var(--ink-3)}
+.desde{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:10px 0 4px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.desde.on{border-color:var(--accent);background:var(--accent-soft)}
+.desde .lbl{font-size:14px;min-width:230px}
+.desde .rng{flex:1 1 260px;display:flex;flex-direction:column;gap:2px}
+.desde input[type=range]{width:100%;padding:0;border:0;background:none;accent-color:var(--accent);height:26px;cursor:pointer}
+.desde .ticks{position:relative;height:14px;font-size:11px;color:var(--ink-3);font-family:var(--f-mono)}.desde .ticks span{position:absolute;top:0;transform:translateX(-50%)}
+.desde .n{font-size:12.5px;color:var(--ink-3);font-family:var(--f-mono);white-space:nowrap}
 @media (max-width:640px){.toolbar{position:relative}details.comp{position:static}details.comp .dd{left:0;right:0;min-width:0}}
 .tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
 table{border-collapse:collapse;width:100%;min-width:760px}
@@ -336,7 +343,7 @@ const SCHEMA={
 };
 const COLS=Object.keys(SCHEMA);
 const S={clientes:[],polizas:[],cobranzas:[],oportunidades:[],siniestros:[],recordatorios:[],config:[]};let assets=null;
-const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],venc:[],open:null};
+const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],venc:[],desde:0,open:null};
 
 // ---------- helpers
 const $=s=>document.querySelector(s);
@@ -591,22 +598,30 @@ const MF={
  comp:{key:p=>((p&&p.compania)||"").trim()||"Sin compañía",sin:"Sin compañía",orden:COMPANIAS,todas:"Compañía: todas",uno:"Compañía: ",varios:"Compañías: ",tit:"Buscar por compañía",ver:"ver todas las compañías"},
  fp:{key:p=>((p&&p.formaPago)||"").trim()||"Sin dato",sin:"Sin dato",orden:FORMAS_PAGO,todas:"Forma de pago: todas",uno:"Pago: ",varios:"Formas de pago: ",tit:"Buscar por forma de pago",ver:"ver todas las formas de pago"},
  venc:{key:p=>tramoVenc(p),sin:"Sin día de vencimiento",orden:TRAMOS,todas:"Vencimiento: todos",uno:"Vence: ",varios:"Vencimientos: ",tit:"Buscar por día del mes en que vence",ver:"ver todos los vencimientos"}};
-function compOk(p){return Object.keys(MF).every(d=>!filt[d].length||filt[d].includes(MF[d].key(p)))}
-function anyMF(){return Object.keys(MF).some(d=>filt[d].length)}
+function desdeOk(p){return !(filt.desde>1)||diaVenc(p)>=filt.desde}
+function compOk(p){return desdeOk(p)&&Object.keys(MF).every(d=>!filt[d].length||filt[d].includes(MF[d].key(p)))}
+function anyMF(){return filt.desde>1||Object.keys(MF).some(d=>filt[d].length)}
 function compOkCol(col,x){if(!anyMF())return true;
   if(col==="polizas")return compOk(x);
   if(col==="cobranzas"||col==="siniestros")return compOk(byId("polizas",x.polizaId));
   if(col==="clientes")return S.polizas.some(p=>p.clienteId===x.id&&compOk(p));
   return true}
 // Los números de cada opción cuentan solo las pólizas que pasan los OTROS filtros (ej. con Mercantil elegida, las formas de pago cuentan solo Mercantil).
-function mfPicker(d){const M=MF[d],n={};S.polizas.forEach(p=>{const k=M.key(p);if(!(k in n))n[k]=0;if(Object.keys(MF).every(e=>e===d||!filt[e].length||filt[e].includes(MF[e].key(p))))n[k]++});
+function mfPicker(d){const M=MF[d],n={};S.polizas.forEach(p=>{const k=M.key(p);if(!(k in n))n[k]=0;if(desdeOk(p)&&Object.keys(MF).every(e=>e===d||!filt[e].length||filt[e].includes(MF[e].key(p))))n[k]++});
   const L=M.orden?M.orden.concat(Object.keys(n).filter(k=>!M.orden.includes(k)&&k!==M.sin).sort(),n[M.sin]?[M.sin]:[]):Object.keys(n).sort((a,b)=>a===M.sin?1:b===M.sin?-1:a.localeCompare(b));
   filt[d].forEach(c=>{if(!L.includes(c))L.push(c)});const sel=filt[d];
   const lbl=!sel.length?M.todas:sel.length===1?M.uno+sel[0]:M.varios+sel.length;
   return '<details class="comp'+(sel.length?" on":"")+'" id="dd_'+d+'"'+(filt.open===d?" open":"")+'><summary class="btn" title="'+M.tit+'">'+esc(lbl)+' ▾</summary><div class="dd"><div class="top"><span>Elegí una o varias</span>'+(sel.length?'<button type="button" class="sm" data-act="mfall" data-x="'+d+'">Ver todas</button>':'')+'</div>'+
     L.map(c=>'<label><input type="checkbox" data-mf="'+d+'" data-v="'+esc(c)+'"'+(sel.includes(c)?" checked":"")+'> '+esc(c)+'<span class="n">'+(n[c]||0)+'</span></label>').join("")+'</div></details>'}
 function compPicker(){return mfPicker("comp")+mfPicker("fp")+mfPicker("venc")}
-function compNote(){const ps=Object.keys(MF).filter(d=>filt[d].length);if(!ps.length)return '';
+// Barra deslizable: deja ver solo las pólizas que vencen desde el día marcado en adelante (mismo día de vencimiento que el filtro por tramos).
+// Mientras se arrastra solo cambia el texto; al soltar se aplica el filtro.
+function desdeCount(v){return S.polizas.filter(p=>Object.keys(MF).every(e=>!filt[e].length||filt[e].includes(MF[e].key(p)))&&(v<=1||diaVenc(p)>=v)).length}
+function desdeTxt(v){return v>1?'Vencen <b>desde el día '+v+'</b> en adelante':'Vence desde el día: <b>todos</b>'}
+function desdeBar(){const v=filt.desde>1?filt.desde:1;
+  return '<div class="desde'+(v>1?" on":"")+'"><span class="lbl" id="desdeLbl">'+desdeTxt(v)+'</span><span class="rng"><input type="range" id="desde" min="1" max="31" step="1" value="'+v+'" aria-label="Vence desde el día"><span class="ticks">'+[1,5,10,15,20,25,31].map(n=>'<span style="left:calc(8px + (100% - 16px) * '+((n-1)/30).toFixed(4)+')">'+n+'</span>').join("")+'</span></span><span class="n" id="desdeN">'+desdeCount(v)+' pólizas</span>'+(v>1?'<button type="button" class="sm" data-act="desdeoff">Quitar</button>':'')+'</div>'}
+function compNote(){return desdeBar()+compNote0()}
+function compNote0(){const ps=Object.keys(MF).filter(d=>filt[d].length);if(!ps.length)return '';
   return '<div class="muted" style="font-size:13px">Mostrando solo: '+ps.map(d=>'<b>'+filt[d].map(esc).join(", ")+'</b> · <a href="#" data-act="mfall" data-x="'+d+'">'+MF[d].ver+'</a>').join(" &nbsp;|&nbsp; ")+'</div>'}
 function list(col){
   const L=LIST[col];const f=filt.f||L.filter[0];const q=filt.q.trim().toLowerCase();
@@ -1009,6 +1024,7 @@ document.addEventListener("click",async e=>{
   else if(act==="avisado"){await patch("cobranzas",id,{estado:"Avisado",fechaAviso:todayISO()});toast("Marcada como avisada")}
   else if(act==="noop"){}
   else if(act==="mfall"){e.preventDefault();filt[x]=[];render()}
+  else if(act==="desdeoff"){filt.desde=0;render()}
   else if(act==="ren"){const pp=byId("polizas",id)||{};const d={renovacion:x};const tt=todayISO();if(x==="Renovada")d.fechaRenov=tt;if(x==="Perdida")d.fechaBaja=tt;await patch("polizas",id,d);
     if(x==="Renovada"){toast("Renovada: cargá la nueva vigencia");setTimeout(()=>openForm("polizas",id),150)}else toast("Marcada: "+(x==="Enviada al cliente"?"enviada":x.toLowerCase()))}
   else if(act==="compol"){const v=$("#comPol").value,pc=$("#comPolPct").value;const pp=S.polizas.find(p=>v===cliName(p.clienteId)+" · "+(p.compania||"")+" · "+(p.numero||p.id));if(!pp||pc===""){toast("Elegí una póliza de la lista y el %");return}
@@ -1039,8 +1055,10 @@ document.addEventListener("click",async e=>{
     try{for(const c of COLS)for(const r of S[c].filter(r=>r.ejemplo))await db.collection(c).doc(r.id).delete();toast("Ejemplos borrados")}catch(er){err(er)}}
 });
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches("tr[data-act]"))e.target.click()});
-document.addEventListener("input",e=>{if(e.target.id==="q"){filt.q=e.target.value;render()}});
+document.addEventListener("input",e=>{if(e.target.id==="q"){filt.q=e.target.value;render()}
+  else if(e.target.id==="desde"){const v=+e.target.value;$("#desdeLbl").innerHTML=desdeTxt(v);$("#desdeN").textContent=desdeCount(v)+" pólizas"}});
 document.addEventListener("change",e=>{if(e.target.id==="f"){filt.f=e.target.value;render()}
+  else if(e.target.id==="desde"){filt.desde=+e.target.value>1?+e.target.value:0;render();const r=$("#desde");if(r)r.focus()}
   else if(e.target.dataset.mf){const d=e.target.dataset.mf,c=e.target.dataset.v;filt[d]=e.target.checked?[...new Set([...filt[d],c])]:filt[d].filter(x=>x!==c);filt.open=d;render()}});
 document.addEventListener("toggle",e=>{const id=e.target.id||"";if(id.startsWith("dd_")){if(e.target.open)filt.open=id.slice(3);else if(filt.open===id.slice(3))filt.open=null}},true);
 document.addEventListener("click",e=>{document.querySelectorAll("details.comp[open]").forEach(d=>{if(!d.contains(e.target))d.open=false})});
