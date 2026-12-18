@@ -470,7 +470,7 @@ window.addEventListener("hashchange",route);
 function render(){
   document.querySelectorAll("#tabs a").forEach(a=>{if(a.dataset.v===view||(a.dataset.v==="clientes"&&view.startsWith("cuenta-")))a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
   COLS.forEach(c=>{const el=$("#n_"+c);if(el)el.textContent=S[c].length||""});
-  if(COLS.every(c=>loaded[c])){const r=reminders().length;$("#n_rec").textContent=r||"";$("#n_ren").textContent=renovPend().length||"";$("#n_manual").textContent=S.polizas.filter(esManual).length||"";const a=alertas().filter(x=>x.lvl==="bad").length;$("#n_alertas").textContent=a||""}
+  if(COLS.every(c=>loaded[c])){const r=reminders().length;$("#n_rec").textContent=r||"";$("#n_ren").textContent=renovPend().length||"";$("#n_manual").textContent=S.polizas.filter(esManual).length||"";const a=alertas().length;$("#n_alertas").textContent=a||""}
   if(!COLS.every(c=>loaded[c])){return}
   const v=$("#view");const ae=document.activeElement,keepCt=ae&&ae.matches&&ae.matches("input.ct")?{k:ae.dataset.ct,id:ae.dataset.id,v:ae.value,s:ae.selectionStart,e:ae.selectionEnd}:null,keepFocus=ae&&ae.id==="q",keepMsg=ae&&ae.id==="msgTxt"?[ae.selectionStart,ae.selectionEnd]:null;
   v.innerHTML=view==="panel"?panel():view==="aumentos"?aumentos():view==="recordatorios"?recordatorios():view==="alertas"?alertasView():view.startsWith("cuenta-")?cuenta(view.slice(7)):view==="renovaciones"?renovaciones():view==="manual"?pagoManual():view==="tablero"?tablero():view==="comisiones"?comisiones():view.startsWith("kit-")?kit(view.slice(4)):list(view);
@@ -878,31 +878,33 @@ document.addEventListener("change",e=>{const k=e.target.dataset&&e.target.datase
 document.addEventListener("input",e=>{if(e.target.id!=="msgTxt")return;acc.draft=e.target.value;const a=$("#accWa");if(a){const c=byId("clientes",acc.id)||{};a.href="https://wa.me/"+waNum(c.telefono)+"?text="+encodeURIComponent(acc.draft)}});
 
 // ---------- alertas
+// Alertas: solo dos grupos, pedidos por Leandro (18/12).
+// 1) Deuda: cuota de Pago manual vencida hace 2 días o más sin tildar "Cobrada" (desde enero 2027), o deuda vencida informada por la compañía.
+// 2) Renovaciones pendientes: fin de vigencia en 7 días o menos (o vencida hace hasta 30 días) sin marcar Renovada ni Perdida.
+// Las alertas arrancan el 1/1/2027 (pedido de Leandro): antes no hay alertas y no cuentan renovaciones que vencieron antes de esa fecha.
+const AL_DIAS_COBRO=2,AL_DIAS_RENOV=7,AL_VENCIDA_MAX=30,AL_DESDE="2027-01-01";
 function alertas(){
-  const A=[];const add=(lvl,titulo,quien,det,col,id)=>A.push({lvl,titulo,quien,det,col,id});
-  S.polizas.forEach(p=>{const q=cliName(p.clienteId);const st=p.estado||"Solicitada";
-    if(p.estado==="Emitida"&&p.vigHasta&&days(p.vigHasta)<0&&days(p.vigHasta)>=-120&&!CERR.includes(p.renovacion))add("bad","Póliza vencida sin renovar",q,(p.ramo||"")+" · venció "+fdate(p.vigHasta),"polizas",p.id);
-    else if(p.estado==="Emitida"&&p.vigHasta&&days(p.vigHasta)>=0&&days(p.vigHasta)<=10&&!CERR.includes(p.renovacion))add("bad","Vence en "+days(p.vigHasta)+" días sin renovar",q,(p.ramo||"")+" · "+(p.compania||""),"polizas",p.id);
-    if(st==="Observada")add("bad","Emisión observada por la compañía",q,(p.ramo||"")+" · "+(p.compania||""),"polizas",p.id);
-    if(["Solicitada","En emisión"].includes(st)&&p.fechaSolicitud&&days(p.fechaSolicitud)<=-5)add("warn","Emisión demorada ("+(-days(p.fechaSolicitud))+" días)",q,[p.ramo,p.compania].filter(Boolean).join(" · "),"polizas",p.id);
-    if(["Solicitada","En emisión","Observada"].includes(st)){const f=docsFalta(p,"polizas");if(f.length)add("warn","Falta documentación para emitir ("+f.length+")",q,f.slice(0,3).join(", ")+(f.length>3?"…":""),"polizas",p.id)}
-    if(st==="Emitida"&&!enviadaOk(p))add("warn","Póliza emitida sin enviar al cliente",q,(p.ramo||""),"polizas",p.id);
+  const A=[];const hoy=todayISO(),lim=addDaysISO(hoy,-AL_DIAS_COBRO);if(hoy<AL_DESDE)return A;
+  S.polizas.forEach(p=>{if(p.estado!=="Emitida")return;const q=cliName(p.clienteId);const bien=[p.ramo,p.compania,p.bien].filter(Boolean).join(" · ");
+    if(esManual(p)){let mk=COB_DESDE;const fin=hoy.slice(0,7);
+      while(mk<=fin){const v=cuotaMes(p,mk);if(v&&v<=lim&&(!p.vigHasta||v<=p.vigHasta)&&!cobradaMes(p,mk))A.push({g:"deuda",lvl:"bad",p,mk,venc:v,quien:q,titulo:"Reclamar pago: cuota de "+MESES_L[+mk.slice(5)-1]+" vencida hace "+(-days(v))+" días",det:bien,monto:montoCuota(p,mk),col:"polizas",id:p.id});mk=mesSig(mk)}}
+    const d=deudaDe(p);if(d>0&&!(esManual(p)&&p.deuda==null&&deudaNotas(p)==null))A.push({g:"deuda",lvl:"bad",p,quien:q,titulo:"Deuda vencida informada por la compañía",det:bien,monto:d,col:"polizas",id:p.id});
+    if(p.vigHasta&&!CERR.includes(p.renovacion)){const dv=days(p.vigHasta);if(dv<=AL_DIAS_RENOV&&dv>=-AL_VENCIDA_MAX&&p.vigHasta>=AL_DESDE)A.push({g:"renov",lvl:dv<0?"bad":"warn",p,quien:q,titulo:dv<0?"Venció hace "+(-dv)+" días sin renovar":dv===0?"Vence hoy y no está renovada":"Vence en "+dv+" días y no está renovada",det:bien+" · fin de vigencia "+fdate(p.vigHasta),col:"polizas",id:p.id})}
   });
-  S.cobranzas.forEach(k=>{if(k.estado==="Pagada"||!k.vencimiento)return;const d=days(k.vencimiento);const p=byId("polizas",k.polizaId)||{};
-    if(d<=-15)add("bad","Cuota con "+(-d)+" días de atraso (riesgo de anulación)",cliName(p.clienteId),(p.ramo||"")+" · "+money(k.importe),"cobranzas",k.id);
-    else if(k.estado==="Rechazada débito")add("bad","Débito rechazado",cliName(p.clienteId),(p.ramo||"")+" · "+money(k.importe),"cobranzas",k.id);
-    else if(d<0)add("warn","Cuota vencida",cliName(p.clienteId),(p.ramo||"")+" · "+money(k.importe),"cobranzas",k.id)});
-  S.siniestros.forEach(x=>{if(["Pagado","Rechazado","Cerrado"].includes(x.estado))return;const q=cliName(x.clienteId);
-    const f=docsFalta(x,"siniestros");if(f.length)add(x.fecha&&days(x.fecha)<=-3?"bad":"warn","Siniestro: faltan "+f.length+" documentos",q,f.slice(0,3).join(", ")+(f.length>3?"…":""),"siniestros",x.id);
-    if(x.fechaProximo&&days(x.fechaProximo)<=0)add("warn","Siniestro: "+(x.proximoPaso||"seguimiento")+" (hoy)",q,x.tipo||"","siniestros",x.id);
-    const upd=x.updatedAt?days(x.updatedAt.slice(0,10)):null;if(upd!=null&&upd<=-15)add("warn","Siniestro sin movimiento hace "+(-upd)+" días",q,(x.tipo||"")+" · "+(x.estado||""),"siniestros",x.id);
-    if(!x.fechaDenuncia&&x.fecha&&days(x.fecha)<=-2)add("bad","Siniestro sin denunciar (plazo de 3 días)",q,x.tipo||"","siniestros",x.id)});
-  return A.sort((a,b)=>(a.lvl==="bad"?0:1)-(b.lvl==="bad"?0:1)||ABC.compare((a.quien||"").trim(),(b.quien||"").trim()));
+  return A.sort((x,y)=>polABC(x.p,y.p)||(x.venc||"").localeCompare(y.venc||""));
 }
 function alertasView(){
-  const A=alertas();let h='<div class="toolbar"><h1>Alertas</h1></div><div class="muted" style="font-size:13.5px;max-width:75ch">Se calculan solas cada vez que abrís la app: vencimientos sin renovar, emisiones observadas o demoradas, documentación faltante, cuotas atrasadas, débitos rechazados y siniestros trabados.</div>';
-  if(!A.length)return h+'<div class="panel"><div class="empty">Todo en orden, no hay alertas.</div></div>';
-  return h+'<section class="panel"><ul class="rows">'+A.map(a=>li('<span class="chip '+a.lvl+'">'+(a.lvl==="bad"?"Urgente":"Atención")+'</span> '+esc(a.titulo),esc(a.quien)+(a.det?" · "+esc(a.det):""),btn("Abrir","edit",a.col,a.id))).join("")+'</ul></section>';
+  const A=alertas(),D=A.filter(a=>a.g==="deuda"),R=A.filter(a=>a.g==="renov");
+  let h='<div class="toolbar"><h1>Alertas</h1></div><div class="muted" style="font-size:13.5px;max-width:80ch">Solo dos cosas: <b>reclamar pagos</b> (cuota de cupón vencida hace '+AL_DIAS_COBRO+' días o más sin tildar Cobrada, o deuda informada por la compañía) y <b>renovar</b> (pólizas a las que les falta '+AL_DIAS_RENOV+' días o menos para el fin de vigencia, o que vencieron hace hasta '+AL_VENCIDA_MAX+' días, y no están marcadas como renovadas). Ordenadas de la A a la Z.</div>'+(todayISO()<AL_DESDE?'<div class="notice" style="margin-top:12px"><span>Las alertas arrancan el <b>1 de enero</b>. Hasta entonces esta pantalla queda vacía.</span></div>':'');
+  const sec=(t,sub,L,fn)=>'<section class="panel" style="margin-top:14px"><header><h2>'+t+'</h2><span class="count">'+L.length+'</span><span class="muted" style="font-size:12px">'+sub+'</span></header>'+(L.length?'<ul class="rows">'+L.map(fn).join("")+'</ul>':'<div class="empty">Nada pendiente acá.</div>')+'</section>';
+  h+=sec("1 · Deuda: reclamar pago",money(D.reduce((t,a)=>t+(a.monto||0),0))+" en total",D,a=>{const c=byId("clientes",a.p.clienteId)||{};
+    const msg="Hola "+first(c.pila||c.nombre)+"! Te escribo de LP Seguros. "+(a.mk?"Figura impaga la cuota de "+MESES_L[+a.mk.slice(5)-1]+" de tu seguro":"La compañía me informa un saldo vencido en tu seguro")+(a.p.ramo&&a.p.ramo!=="Otro"?" de "+a.p.ramo.toLowerCase():"")+(a.p.bien?" ("+a.p.bien+")":"")+(a.p.compania?" en "+a.p.compania:"")+(a.monto?" por "+money(a.monto):"")+(a.venc?", que venció el "+fdate(a.venc):"")+". Para no perder la cobertura, ¿me avisás cuando lo abones? Si necesitás el cupón te lo paso.";
+    return li(esc(a.quien)+' <span class="chip bad">'+(a.monto?money(a.monto):"sin importe")+'</span>',esc(a.titulo)+'<br>'+(diaTxt(a.p)?diaTxt(a.p)+" · ":"")+esc(a.det),
+      (waNum(c.telefono)?waBtn(c.telefono,msg).replace(">WhatsApp<",">Reclamar por WhatsApp<"):'<span class="chip warn">sin teléfono</span>')+(a.mk?tildeCob(a.p,a.mk,true):'<button type="button" class="sm" data-act="aldia" data-id="'+esc(a.p.id)+'">Ya pagó</button>')+btn("Abrir","edit","polizas",a.p.id))});
+  h+=sec("2 · Renovaciones pendientes","faltan "+AL_DIAS_RENOV+" días o menos",R,a=>{const c=byId("clientes",a.p.clienteId)||{};const dv=days(a.p.vigHasta);const st=a.p.renovacion||"Pendiente";
+    return li(esc(a.quien)+' <span class="chip '+(dv<0?"bad":"warn")+'">'+(dv<0?"vencida":dv===0?"hoy":"en "+dv+" d")+'</span> <span class="chip">'+esc(st)+'</span>',esc(a.titulo)+'<br>'+esc(a.det),
+      waBtn(c.telefono,renovMsg(a.p,c))+'<button type="button" class="sm" data-act="ren" data-id="'+esc(a.p.id)+'" data-x="Renovada">Renovada</button><button type="button" class="sm danger" data-act="ren" data-id="'+esc(a.p.id)+'" data-x="Perdida">No renueva</button>'+btn("Abrir","edit","polizas",a.p.id))});
+  return h;
 }
 
 // ---------- v9: renovaciones, comisiones, tablero, teléfonos, respaldo, kit
