@@ -219,7 +219,7 @@ label.fld{font-size:12px;font-weight:600;color:var(--ink-2)}
 <script>
 (function(){
 const RESP=["Leandro","Vera"];
-const RAMOS=["Auto","Moto","Hogar","Incendio","Vida","Accidentes personales","Responsabilidad civil","Integral de comercio","Consorcio","Riesgos varios","ART","Caución","Salud","Otro"];
+const RAMOS=["Auto","Moto","Hogar","Incendio","Vida","Accidentes personales","Responsabilidad civil","Integral de comercio","Consorcio","Riesgos varios","Robo","Seguro técnico","ART","Caución","Salud","Otro"];
 const COMPANIAS=["Mercantil Andina","La Equitativa","La Holando","ATM","Galicia Seguros","Federación Patronal","Digna","Meridional Seguros"];
 const FORMAS_PAGO=["Débito","Tarjeta","Pago manual"];
 const ESTADO_POL=["Solicitada","En emisión","Observada","Emitida","Anulada"];
@@ -242,6 +242,8 @@ const DOCS_EMISION={
  "Responsabilidad civil":["DNI / CUIT","Actividad o profesión (matrícula si corresponde)","Suma asegurada","Medio de pago (tarjeta o CBU)","Solicitud firmada"],
  "Consorcio":["CUIT del consorcio","Datos del administrador","Domicilio del edificio","Cantidad de unidades y metros cuadrados","Sumas aseguradas (edificio, RC, cristales)","Medio de pago","Solicitud firmada"],
  "Salud":["DNI de cada integrante","Declaración jurada de salud","Medio de pago","Solicitud firmada"],
+ "Robo":["DNI / CUIT","Datos del bien (marca, modelo, nº de serie)","Factura o foto del bien","Suma asegurada","Medio de pago","Solicitud firmada"],
+ "Seguro técnico":["CUIT y constancia de AFIP","Listado de equipos con marca, modelo y nº de serie","Valor de cada equipo","Lugar de uso","Medio de pago","Solicitud firmada"],
  "Riesgos varios":["DNI / CUIT","Datos del bien asegurado","Suma asegurada","Medio de pago","Solicitud firmada"],
  "Otro":["DNI / CUIT","Datos del riesgo","Medio de pago","Solicitud firmada"]};
 const TIPOS_STRO=["Choque / daños parciales","Choque con lesiones","Robo total","Robo parcial","Granizo","Rotura de cristales","Incendio","Robo en hogar / comercio","Daños por agua","Responsabilidad civil","Accidente personal / vida","Otro"];
