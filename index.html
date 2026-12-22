@@ -163,6 +163,7 @@ label.fld{font-size:12px;font-weight:600;color:var(--ink-2)}
 .checks input{width:auto}
 .related{grid-column:1/-1;border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}
 .related .rows li{padding:8px 0}
+.toast.undo{display:flex;align-items:center;gap:12px}.toast.undo button{background:none;border:1px solid currentColor;color:inherit;border-radius:6px;padding:3px 10px;font:inherit;font-weight:600;cursor:pointer}.sm.ok{color:var(--ok);border-color:var(--ok)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:13.5px;z-index:20}
 .loading{padding:40px 0;text-align:center;color:var(--ink-3)}
 @media (max-width:860px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2{grid-template-columns:minmax(0,1fr)}}
@@ -420,6 +421,8 @@ function tildeCob(p,mk,conMes){const ok=cobradaMes(p,mk),k=cobMes(p,mk),ms=conMe
 function waNum(t){let d=String(t||"").replace(/\D/g,"");if(!d)return "";if(d.startsWith("0"))d=d.slice(1);if(!d.startsWith("54"))d="549"+d;return d}
 function waBtn(tel,msg){const n=waNum(tel);if(!n)return "";return '<a class="btn sm wa" target="_blank" rel="noopener" href="https://wa.me/'+n+'?text='+encodeURIComponent(msg)+'">WhatsApp</a>'}
 const first=n=>String(n||"").split(/[ ,]/)[0];
+// Aviso con botón Deshacer (para Renovada/Anulada desde Hoy).
+function toastUndo(msg,fn){document.querySelectorAll(".toast.undo").forEach(x=>x.remove());const t=document.createElement("div");t.className="toast undo";t.innerHTML=esc(msg)+' <button type="button">Deshacer</button>';t.querySelector("button").onclick=async()=>{t.remove();await fn();toast("Deshecho")};document.body.appendChild(t);setTimeout(()=>t.remove(),8000)}
 function toast(msg){const t=document.createElement("div");t.className="toast";t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2200)}
 function err(e){console.error(e);toast(e&&(e.code==="not_granted"||e.code==="permission-denied")?"No tenés permiso para editar esta cartera.":"No se pudo guardar. Revisá la conexión e intentá de nuevo.")}
 
@@ -519,7 +522,7 @@ function panel(){
   h+=box("Renovaciones pendientes","faltan "+AL_DIAS_RENOV+" días o menos",renov.filter(p=>days(p.vigHasta)<=AL_DIAS_RENOV&&days(p.vigHasta)>=-AL_VENCIDA_MAX),p=>{const d=days(p.vigHasta),c=byId("clientes",p.clienteId)||{};
     return li(esc(cliName(p.clienteId))+' <span class="chip '+(d<0?"bad":d<=15?"warn":"acc")+'">'+(d<0?"vencida hace "+(-d)+" d":d===0?"vence hoy":"en "+d+" días")+'</span>',
       diaVig(p)+" · "+esc([p.ramo,p.compania,p.bien].filter(Boolean).join(" · "))+" · "+esc(p.renovacion||"Pendiente"),
-      waBtn(c.telefono,"Hola "+first(c.pila||c.nombre)+"! ¿Cómo estás? Te escribo de LP Seguros: tu póliza de "+(p.ramo||"seguro").toLowerCase()+(p.bien?" ("+p.bien+")":"")+" vence el "+fdate(p.vigHasta)+". Ya estoy revisando la renovación para que no te quedes sin cobertura. ¿Seguimos igual o querés que cotice alternativas?")+btn("Editar","edit","polizas",p.id))},"polizas");
+      waBtn(c.telefono,"Hola "+first(c.pila||c.nombre)+"! ¿Cómo estás? Te escribo de LP Seguros: tu póliza de "+(p.ramo||"seguro").toLowerCase()+(p.bien?" ("+p.bien+")":"")+" vence el "+fdate(p.vigHasta)+". Ya estoy revisando la renovación para que no te quedes sin cobertura. ¿Seguimos igual o querés que cotice alternativas?")+'<button type="button" class="sm ok" data-act="hoyren" data-id="'+esc(p.id)+'" data-x="Renovada">✓ Renovada</button><button type="button" class="sm danger" data-act="hoyren" data-id="'+esc(p.id)+'" data-x="Anulada">Anulada</button>'+btn("Editar","edit","polizas",p.id))},"polizas");
   h+=box("Cobranza vencida","impagas",venc.concat(semana).sort(cobABC),c=>{const p=byId("polizas",c.polizaId)||{},cl=byId("clientes",p.clienteId)||{},d=days(c.vencimiento);
     return li(esc(cl.nombre||"Sin cliente")+' <span class="chip '+(d<0?"bad":"warn")+'">'+(d<0?(-d)+" días de atraso":d===0?"vence hoy":"vence en "+d+" d")+'</span>',
       (diaTxt(p)?diaTxt(p)+" · ":"")+esc(p.ramo||"")+" · cuota "+esc(c.periodo||"")+" · <span class=mono>"+impShow(c)+"</span> · "+esc(c.estado||"A cobrar"),
@@ -1145,6 +1148,10 @@ document.addEventListener("click",async e=>{
   else if(act==="ctf"){filt.f=x;ctKeep.clear();render()}
   else if(act==="mfall"){e.preventDefault();filt[x]=[];render()}
   else if(act==="desdeoff"){filt.desde=0;render()}
+  else if(act==="hoyren"){const pp=byId("polizas",id);if(!pp)return;const tt=todayISO(),now=new Date().toISOString();
+    const prev={renovacion:pp.renovacion||"Pendiente",estado:pp.estado||"Emitida",fechaRenov:pp.fechaRenov||"",fechaBaja:pp.fechaBaja||"",updatedAt:now};
+    const d=x==="Renovada"?{renovacion:"Renovada",fechaRenov:tt,updatedAt:now}:{estado:"Anulada",fechaBaja:tt,updatedAt:now};
+    await patch("polizas",id,d);toastUndo((x==="Renovada"?"Marcada renovada: ":"Marcada anulada: ")+cliName(pp.clienteId),()=>patch("polizas",id,prev))}
   else if(act==="ren"){const pp=byId("polizas",id)||{};const d={renovacion:x};const tt=todayISO();if(x==="Renovada"){d.fechaRenov=tt;d.enviada=false}if(x==="Perdida")d.fechaBaja=tt;await patch("polizas",id,d);
     if(x==="Renovada"){toast("Renovada: cargá la nueva vigencia");setTimeout(()=>openForm("polizas",id),150)}else toast("Marcada: "+(x==="Enviada al cliente"?"enviada":x.toLowerCase()))}
   else if(act==="compol"){const v=$("#comPol").value,pc=$("#comPolPct").value;const pp=S.polizas.find(p=>v===cliName(p.clienteId)+" · "+(p.compania||"")+" · "+(p.numero||p.id));if(!pp||pc===""){toast("Elegí una póliza de la lista y el %");return}
