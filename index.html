@@ -87,6 +87,11 @@ button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible
 .rows .t{font-weight:600}
 .rows .d{font-size:12.5px;color:var(--ink-2)}
 .rows .acts{display:flex;gap:6px;flex-wrap:wrap}
+.ctochips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 14px}.ctochips .seg{border:1px solid var(--line);border-radius:20px;padding:5px 12px}.ctochips .seg.on{background:var(--accent);color:#fff;border-color:var(--accent)}.ctochips .seg b{font-weight:700;opacity:.75;margin-left:2px}
+.ctosub{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);padding:10px 16px 2px}
+.ctolinks{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:3px;font-size:14px}.ctolinks a{color:var(--accent);text-decoration:none;word-break:break-all}.ctolinks a:hover{text-decoration:underline}.ctolinks .cpy{padding:2px 8px;font-size:12px}
+.cto.gen .t{font-weight:500}.ctoform{display:block!important;background:var(--accent-soft)}.ctogrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}@media (max-width:700px){.ctogrid{grid-template-columns:1fr}}
+
 td .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .empty{padding:18px 16px;color:var(--ink-3);font-size:13.5px}
 .chip{display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;border-radius:20px;padding:2px 8px;white-space:nowrap;background:var(--surface-2);color:var(--ink-2)}
@@ -202,6 +207,7 @@ label.fld{font-size:12px;font-weight:600;color:var(--ink-2)}
       <a href="#alertas" data-v="alertas">Alertas<span class="n" id="n_alertas" style="color:var(--bad)"></span></a>
       <a href="#recordatorios" data-v="recordatorios">Recordatorios<span class="n" id="n_rec"></span></a>
       <a href="#aumentos" data-v="aumentos">Aumentos</a>
+      <a href="#contactos" data-v="contactos">Contactos compañías<span class="n" id="n_contactos"></span></a>
       <a href="#tablero" data-v="tablero">Tablero</a>
       <a href="#comisiones" data-v="comisiones" id="tabCom" hidden>🔒 Comisiones</a>
     </nav>
@@ -367,7 +373,7 @@ const SCHEMA={
   {k:"notas",l:"Notas",t:"textarea",full:1}]}
 };
 const COLS=Object.keys(SCHEMA);
-const S={clientes:[],polizas:[],cobranzas:[],oportunidades:[],siniestros:[],recordatorios:[],config:[],notas:[],tareas:[]};let assets=null;
+const S={clientes:[],polizas:[],cobranzas:[],oportunidades:[],siniestros:[],recordatorios:[],config:[],notas:[],tareas:[],contactos:[]};let assets=null;
 const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],venc:[],desde:0,hasta:0,open:null};let pendF=null;let cobOpen=false;document.addEventListener("toggle",e=>{if(e.target.matches&&e.target.matches("details.cobhoy"))cobOpen=e.target.open},true);const ctKeep=new Set();
 const sinTel=c=>!waNum(c.telefono),sinMail=c=>!/\S+@\S+\.\S+/.test(c.email||"");
 function ctInput(c,k){const ty=k==="email"?"email":"tel";return '<input class="ct'+(ctKeep.has(c.id+k)?" saved":"")+'" type="'+ty+'"'+(ty==="tel"?' inputmode="tel"':' inputmode="email"')+' autocomplete="off" data-ct="'+k+'" data-id="'+esc(c.id)+'" value="'+esc(c[k]||"")+'" placeholder="'+(k==="telefono"?"Ej. 11 2345-6789":k==="telefono2"?"Otro teléfono":"mail@ejemplo.com")+'" aria-label="'+(k==="telefono"?"Teléfono":k==="telefono2"?"Otro teléfono":"Mail")+' de '+esc(c.nombre||"")+'">'}
@@ -465,6 +471,7 @@ function start(){
   unsubs.push(db.collection("config").onSnapshot(snap=>{S.config=snap.docs.map(d=>Object.assign({id:d.id},d.data()));render()},e=>console.error(e)));
   unsubs.push(db.collection("notas").onSnapshot(snap=>{S.notas=snap.docs.map(d=>Object.assign({id:d.id},d.data()));if(view==="panel")render()},e=>console.error(e)));
   unsubs.push(db.collection("tareas").onSnapshot(snap=>{S.tareas=snap.docs.map(d=>Object.assign({id:d.id},d.data()));const nt=$("#n_tareas");if(nt)nt.textContent=S.tareas.filter(t=>t.estado!=="Hecho").length||"";if(view==="panel"||view==="tareas")render()},e=>console.error(e)));
+  unsubs.push(db.collection("contactos").onSnapshot(snap=>{S.contactos=snap.docs.map(d=>Object.assign({id:d.id},d.data()));const nc=$("#n_contactos");if(nc)nc.textContent=S.contactos.length||"";if(view==="contactos")render()},e=>console.error(e)));
   unsubs.push(db.collection("recordatorios").onSnapshot(snap=>{S.recordatorios=snap.docs.map(d=>Object.assign({id:d.id},d.data()));render()},denied));
   COLS.forEach(col=>{
     unsubs.push(db.collection(col).onSnapshot(snap=>{
@@ -486,7 +493,7 @@ async function save(col,id,data){
 async function patch(col,id,data){try{await db.collection(col).doc(id).update(data);}catch(e){err(e)}}
 
 // ---------- routing
-function route(){const h=location.hash.slice(1);view=SCHEMA[h]||["panel","tareas","aumentos","recordatorios","alertas","renovaciones","tablero","comisiones","manual"].includes(h)||h.startsWith("cuenta-")||h.startsWith("kit-")?h:"panel";filt.q="";filt.f=pendF||"";pendF=null;filt.open=null;ctKeep.clear();render()}
+function route(){const h=location.hash.slice(1);view=SCHEMA[h]||["panel","tareas","contactos","aumentos","recordatorios","alertas","renovaciones","tablero","comisiones","manual"].includes(h)||h.startsWith("cuenta-")||h.startsWith("kit-")?h:"panel";filt.q="";filt.f=pendF||"";pendF=null;filt.open=null;ctKeep.clear();render()}
 window.addEventListener("hashchange",route);
 
 function render(){
@@ -494,8 +501,8 @@ function render(){
   COLS.forEach(c=>{const el=$("#n_"+c);if(el)el.textContent=S[c].length||""});
   if(COLS.every(c=>loaded[c])){const r=reminders().length;$("#n_rec").textContent=r||"";$("#n_ren").textContent=renovPend().length||"";$("#n_manual").textContent=S.polizas.filter(esManual).length||"";const a=alertas().length;$("#n_alertas").textContent=a||""}
   if(!COLS.every(c=>loaded[c])){return}
-  const v=$("#view");const ae0=document.activeElement,keepNota=ae0&&(ae0.id==="notaTxt"||ae0.id==="notaEdit"||ae0.id==="tareaTxt"||ae0.id==="tareaEdit"||ae0.id==="tareaEditAcl"||ae0.id==="tareaAcl"||ae0.id==="tareaQ")?[ae0.id,ae0.selectionStart,ae0.selectionEnd]:null;const ae=document.activeElement,keepCt=ae&&ae.matches&&ae.matches("input.ct")?{k:ae.dataset.ct,id:ae.dataset.id,v:ae.value,s:ae.selectionStart,e:ae.selectionEnd}:null,keepFocus=ae&&ae.id==="q",keepMsg=ae&&ae.id==="msgTxt"?[ae.selectionStart,ae.selectionEnd]:null;
-  v.innerHTML=view==="panel"?panel():view==="tareas"?tareasView():view==="aumentos"?aumentos():view==="recordatorios"?recordatorios():view==="alertas"?alertasView():view.startsWith("cuenta-")?cuenta(view.slice(7)):view==="renovaciones"?renovaciones():view==="manual"?pagoManual():view==="tablero"?tablero():view==="comisiones"?comisiones():view.startsWith("kit-")?kit(view.slice(4)):list(view);
+  const v=$("#view");const ae0=document.activeElement,keepNota=ae0&&(ae0.id==="notaTxt"||ae0.id==="notaEdit"||ae0.id==="tareaTxt"||ae0.id==="tareaEdit"||ae0.id==="tareaEditAcl"||ae0.id==="tareaAcl"||ae0.id==="tareaQ"||ae0.id==="ctoQ"||(ae0.id||"").startsWith("ctoF_"))?[ae0.id,ae0.selectionStart,ae0.selectionEnd]:null;const ae=document.activeElement,keepCt=ae&&ae.matches&&ae.matches("input.ct")?{k:ae.dataset.ct,id:ae.dataset.id,v:ae.value,s:ae.selectionStart,e:ae.selectionEnd}:null,keepFocus=ae&&ae.id==="q",keepMsg=ae&&ae.id==="msgTxt"?[ae.selectionStart,ae.selectionEnd]:null;
+  v.innerHTML=view==="panel"?panel():view==="tareas"?tareasView():view==="contactos"?contactosView():view==="aumentos"?aumentos():view==="recordatorios"?recordatorios():view==="alertas"?alertasView():view.startsWith("cuenta-")?cuenta(view.slice(7)):view==="renovaciones"?renovaciones():view==="manual"?pagoManual():view==="tablero"?tablero():view==="comisiones"?comisiones():view.startsWith("kit-")?kit(view.slice(4)):list(view);
   if(keepNota){const m=document.getElementById(keepNota[0]);if(m){m.focus();try{m.setSelectionRange(keepNota[1],keepNota[2])}catch(er){}}}
   if(keepMsg){const m=$("#msgTxt");if(m){m.focus();m.setSelectionRange(keepMsg[0],keepMsg[1])}}
   if(ae&&ae.dataset&&ae.dataset.mf){const cb=[...document.querySelectorAll("input[data-mf]")].find(i=>i.dataset.mf===ae.dataset.mf&&i.dataset.v===ae.dataset.v);if(cb)cb.focus()}
@@ -583,6 +590,43 @@ function blocNotas(){const hoy=todayISO();
   h+=pend.length?'<ul class="rows">'+pend.map(item).join("")+'</ul>':'<div class="empty">No hay pólizas anotadas sin cargar.</div>';
   if(carg.length)h+='<div class="blocfoot"><button type="button" class="sm" data-act="notavercarg">'+(notaVerCarg?'Ocultar':'Ver')+' las ya cargadas ('+carg.length+')</button></div>'+(notaVerCarg?'<ul class="rows">'+carg.map(item).join("")+'</ul>':'');
   return h+'</section>'}
+// ---------- Contactos de las compañías (colección "contactos"): por compañía, los mails generales y cada persona con su rol.
+// Cada registro: {compania, nombre, rol, email, telefono, notas}. Sin nombre = mail o teléfono general de la compañía (ej. Emisión).
+// Los datos viven solo en Firebase (se cargan acá o con Tablero → Cargar datos (.json), clave "contactos").
+const ROLES_CTO=["Ejecutivo/a comercial","Emisión","Siniestros","Cobranzas","Renovaciones","Atención a productores","Gerente","Auxilio / asistencia"];
+let ctoQ="",ctoComp="",ctoForm=null;
+function ctoOrden(xs){const ic=c=>{const i=COMPANIAS.indexOf(c);return i<0?99:i};
+  return xs.slice().sort((a,b)=>ic(a.compania)-ic(b.compania)||(a.compania||"").localeCompare(b.compania||"")||(!!a.nombre-!!b.nombre)||(a.nombre||a.rol||"").localeCompare(b.nombre||b.rol||"","es"))}
+function ctoComps(){const ex=[...new Set(S.contactos.map(k=>k.compania).filter(c=>c&&!COMPANIAS.includes(c)))].sort();return COMPANIAS.concat(ex)}
+function ctoFormHtml(){const f=ctoForm,inp=(k,l,ph,type)=>'<label class="fld">'+l+'<input id="ctoF_'+k+'" type="'+(type||"text")+'" value="'+esc(f[k]||"")+'"'+(ph?' placeholder="'+esc(ph)+'"':'')+(k==="rol"?' list="ctoRoles"':'')+'></label>';
+  return '<li class="ctoform"><div class="ctogrid">'+
+    '<label class="fld">Compañía<select id="ctoF_compania">'+ctoComps().map(c=>'<option'+(c===f.compania?' selected':'')+'>'+esc(c)+'</option>').join("")+'</select></label>'+
+    inp("nombre","Nombre y apellido","Vacío si es un mail general")+inp("rol","Rol","Ej.: Emisión, Siniestros, Comercial")+inp("email","Mail","nombre@compania.com.ar","email")+inp("telefono","Teléfono / WhatsApp","","tel")+inp("notas","Notas","Ej.: atiende de 9 a 15")+
+    '</div><datalist id="ctoRoles">'+ROLES_CTO.map(r=>'<option value="'+esc(r)+'">').join("")+'</datalist>'+
+    '<div class="hechobtns"><button type="button" class="sm primary" data-act="ctosave">Guardar</button><button type="button" class="sm" data-act="ctocancel">Cancelar</button>'+(f.id?'<span style="flex:1"></span><button type="button" class="sm danger" data-act="ctodel" data-id="'+esc(f.id)+'">Borrar</button>':'')+'</div></li>'}
+function ctoItem(k){if(ctoForm&&ctoForm.id===k.id)return ctoFormHtml();
+  const tel=k.telefono?(waNum(k.telefono)?'<a href="https://wa.me/'+waNum(k.telefono)+'" target="_blank" rel="noopener">📱 '+esc(k.telefono)+'</a>':esc(k.telefono)):"";
+  const mail=k.email?'<a href="mailto:'+esc(k.email)+'">✉️ '+esc(k.email)+'</a><button type="button" class="sm cpy" data-act="ctocopy" data-msg="'+esc(k.email)+'" title="Copiar mail">Copiar</button>':"";
+  return '<li class="cto'+(k.nombre?'':' gen')+'"><div class="main"><div class="t">'+(k.nombre?esc(k.nombre):'<span class="muted">Mail general</span>')+(k.rol?' <span class="chip">'+esc(k.rol)+'</span>':'')+'</div>'+
+    '<div class="ctolinks">'+[mail,tel].filter(Boolean).join('')+'</div>'+(k.notas?'<div class="d">'+esc(k.notas)+'</div>':'')+'</div>'+
+    '<div class="acts"><button type="button" class="sm" data-act="ctoedit" data-id="'+esc(k.id)+'">Editar</button></div></li>'}
+function contactosView(){const q=ctoQ.trim().toLowerCase();
+  const okq=k=>!q||[k.compania,k.nombre,k.rol,k.email,k.telefono,k.notas].join(" ").toLowerCase().includes(q);
+  const comps=ctoComps(),todos=ctoOrden(S.contactos);
+  let h='<div class="toolbar"><h1>Contactos de las compañías</h1><span class="muted">'+S.contactos.length+' contactos</span><input type="search" id="ctoQ" placeholder="Buscar nombre, rol o mail…" aria-label="Buscar" value="'+esc(ctoQ)+'"><button type="button" class="primary sm" data-act="ctonew" data-x="'+esc(ctoComp||COMPANIAS[0])+'">+ Agregar contacto</button></div>';
+  h+='<div class="ctochips"><button type="button" class="seg'+(ctoComp?'':' on')+'" data-act="ctocomp" data-x="">Todas</button>'+comps.map(c=>{const n=S.contactos.filter(k=>k.compania===c).length;return '<button type="button" class="seg'+(ctoComp===c?' on':'')+'" data-act="ctocomp" data-x="'+esc(c)+'">'+esc(c)+(n?' <b>'+n+'</b>':'')+'</button>'}).join("")+'</div>';
+  const vis=comps.filter(c=>!ctoComp||c===ctoComp);
+  const conDatos=vis.filter(c=>todos.some(k=>k.compania===c&&okq(k))||(ctoForm&&ctoForm.compania===c&&!ctoForm.id));
+  const vacias=vis.filter(c=>!conDatos.includes(c)&&!todos.some(k=>k.compania===c));
+  h+=conDatos.map(c=>{const xs=todos.filter(k=>k.compania===c&&okq(k)),gen=xs.filter(k=>!k.nombre),per=xs.filter(k=>k.nombre);
+    const nueva=ctoForm&&!ctoForm.id&&ctoForm.compania===c;
+    return '<section class="panel bloc ctocard"><header><h2 style="text-transform:none">'+esc(c)+'</h2><span class="count">'+xs.length+'</span><button type="button" class="sm" data-act="ctonew" data-x="'+esc(c)+'" style="margin-left:auto">+ Agregar</button></header>'+
+      (nueva?'<ul class="rows">'+ctoFormHtml()+'</ul>':'')+
+      (gen.length?'<div class="ctosub">Mails de la compañía</div><ul class="rows">'+gen.map(ctoItem).join("")+'</ul>':'')+
+      (per.length?'<div class="ctosub">Personas</div><ul class="rows">'+per.map(ctoItem).join("")+'</ul>':'')+'</section>'}).join("");
+  if(q&&!conDatos.length)h+='<div class="empty">Ningún contacto coincide con la búsqueda.</div>';
+  if(!q&&vacias.length)h+='<section class="panel bloc"><header><h2>Sin contactos cargados</h2><span class="count">'+vacias.length+'</span></header><ul class="rows">'+vacias.map(c=>'<li><div class="main"><div class="t">'+esc(c)+'</div></div><div class="acts"><button type="button" class="sm" data-act="ctonew" data-x="'+esc(c)+'">+ Agregar contacto</button></div></li>').join("")+'</ul></section>';
+  return h}
 // ---------- Tareas del día (colección "tareas"): punteo con estado Pendiente / En proceso / Hecho; En proceso y Hecho guardan día y hora.
 // Las no hechas siguen a la vista; las hechas hoy se ven tachadas y las de días anteriores quedan en "Ver hechas" (7 días).
 let tareaDraft="",tareaEditId=null,tareaEditTxt="",tareaEditAcl="",tareaHechoId=null,tareaHechoTxt="",tareaQ="";
@@ -1097,7 +1141,7 @@ function impOpen(){const d=$("#impDlg");impRows=null;$("#impTxt").value="";$("#i
 
 // --- respaldo
 // Respaldo completo en .json (se puede volver a cargar con "Cargar datos (.json)").
-function backupJSON(){const o={};["clientes","polizas","cobranzas","oportunidades","siniestros","recordatorios"].forEach(c=>{o[c]=S[c].map(x=>Object.assign({},x))});
+function backupJSON(){const o={};["clientes","polizas","cobranzas","oportunidades","siniestros","recordatorios","contactos"].forEach(c=>{o[c]=S[c].map(x=>Object.assign({},x))});
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:"application/json"}));a.download="cartera-lp-respaldo-completo-"+todayISO()+".json";a.click()}
 // Borrar una compañía (solo Leandro): baja respaldo .json y borra sus pólizas, las cuotas de esas pólizas
 // y los clientes que quedan sin ninguna póliza. Sirve para volver a cargar una compañía desde cero.
@@ -1132,7 +1176,8 @@ async function backup(){try{const X=await loadXLSX();const wb=X.utils.book_new()
     Polizas:S.polizas.map(p=>({Cliente:cn(p.clienteId),Ramo:p.ramo,Compania:p.compania,Numero:p.numero,Bien:p.bien,Cobertura:p.cobertura,Estado:p.estado,VigDesde:p.vigDesde,VigHasta:p.vigHasta,DiaCuota:p.diaCuota,Premio:p.premio,Renovacion:p.renovacion,Notas:p.notas})),
     Cobranzas:S.cobranzas.map(k=>({Cliente:cn(pol(k.polizaId).clienteId),Poliza:pol(k.polizaId).numero,Compania:pol(k.polizaId).compania,Periodo:k.periodo,Vencimiento:k.vencimiento,Importe:k.importe,Estado:k.estado,FechaPago:k.fechaPago})),
     Oportunidades:S.oportunidades.map(o=>({Cliente:o.prospecto||cn(o.clienteId),Ramos:(o.ramos||[]).join(", "),Etapa:o.etapa,Prima:o.prima,ProximoPaso:o.proximoPaso,Fecha:o.fechaProximo,Notas:o.notas})),
-    Siniestros:S.siniestros.map(s=>({Cliente:cn(s.clienteId),Tipo:s.tipo,Fecha:s.fecha,Estado:s.estado,Numero:s.numero,Descripcion:s.descripcion,ProximoPaso:s.proximoPaso}))};
+    Siniestros:S.siniestros.map(s=>({Cliente:cn(s.clienteId),Tipo:s.tipo,Fecha:s.fecha,Estado:s.estado,Numero:s.numero,Descripcion:s.descripcion,ProximoPaso:s.proximoPaso})),
+    Contactos:ctoOrden(S.contactos).map(k=>({Compania:k.compania,Nombre:k.nombre,Rol:k.rol,Email:k.email,Telefono:k.telefono,Notas:k.notas}))};
   Object.entries(sheets).forEach(([n,rows])=>X.utils.book_append_sheet(wb,X.utils.json_to_sheet(rows.length?rows:[{}]),n));
   const buf=X.write(wb,{bookType:"xlsx",type:"array"});const name="cartera-lp-respaldo-"+todayISO()+".xlsx";
   const dl=window.claude?await claude.use("downloads").catch(()=>null):null;
@@ -1237,6 +1282,16 @@ document.addEventListener("click",async e=>{
   else if(act==="manual"){await patch("polizas",id,{formaPago:"Pago manual",updatedAt:new Date().toISOString()});toast("Marcada como pago manual")}
   else if(act==="nomanual"){await patch("polizas",id,{formaPago:"",updatedAt:new Date().toISOString()});toast("Sacada de pago manual")}
   else if(act==="debito"){await patch("polizas",id,{formaPago:"Débito",updatedAt:new Date().toISOString()});toast("Marcada como débito")}
+  else if(act==="ctocomp"){ctoComp=x;render()}
+  else if(act==="ctonew"){ctoForm={id:null,compania:x||COMPANIAS[0],nombre:"",rol:"",email:"",telefono:"",notas:""};render();const n=$("#ctoF_nombre");if(n){n.focus();n.scrollIntoView({block:"center"})}}
+  else if(act==="ctoedit"){const k=S.contactos.find(z=>z.id===id);if(!k)return;ctoForm=Object.assign({compania:"",nombre:"",rol:"",email:"",telefono:"",notas:""},k);render();const n=$("#ctoF_nombre");if(n)n.focus()}
+  else if(act==="ctocancel"){ctoForm=null;render()}
+  else if(act==="ctosave"){const f=ctoForm;if(!f)return;const sel=$("#ctoF_compania");if(sel)f.compania=sel.value;
+    const d={compania:f.compania,nombre:(f.nombre||"").trim(),rol:(f.rol||"").trim(),email:(f.email||"").trim(),telefono:(f.telefono||"").trim(),notas:(f.notas||"").trim(),updatedAt:new Date().toISOString()};
+    if(!d.nombre&&!d.email&&!d.telefono){toast("Poné al menos un nombre, un mail o un teléfono");return}
+    try{if(f.id)await db.collection("contactos").doc(f.id).update(d);else{d.createdAt=d.updatedAt;await db.collection("contactos").add(d)}ctoForm=null;render();toast("Contacto guardado")}catch(er){err(er)}}
+  else if(act==="ctodel"){if(t.classList.contains("armed")){try{await db.collection("contactos").doc(id).delete();ctoForm=null;render();toast("Contacto borrado")}catch(er){err(er)}}else{t.classList.add("armed");t.textContent="¿Borrar?";setTimeout(()=>{if(t.isConnected){t.classList.remove("armed");t.textContent="Borrar"}},3000)}}
+  else if(act==="ctocopy"){try{await navigator.clipboard.writeText(t.dataset.msg);toast("Mail copiado")}catch(er){toast("No se pudo copiar")}}
   else if(act==="tareaadd"){const tx=(($("#tareaTxt")||{}).value||"").trim();if(!tx){toast("Escribí la tarea");return}const now=new Date().toISOString();const u=firebase.auth().currentUser;
     try{await db.collection("tareas").add({texto:tx,estado:"Pendiente",autor:(u&&u.email)||"",procesoFecha:"",hechoFecha:"",createdAt:now,updatedAt:now});tareaDraft="";const ta=$("#tareaTxt");if(ta)ta.value="";toast("Tarea agregada")}catch(er){err(er)}}
   else if(act==="tareaest"){const tk=S.tareas.find(z=>z.id===id);if(!tk||(tk.estado||"Pendiente")===x)return;const now=new Date().toISOString();
@@ -1285,7 +1340,7 @@ document.addEventListener("change",async e=>{const t=e.target;if(!t.matches||!t.
   if(k==="email"){v=v.toLowerCase();if(v&&!/\S+@\S+\.\S+/.test(v)){toast("Ese mail no parece válido: revisalo");t.focus();return}}
   if(v===(c[k]||""))return;if(k==="telefono"&&v&&String(v).replace(/\D/g,"").length<8)toast("Ojo: el teléfono parece corto (poné código de área)");
   ctKeep.add(id+k);t.classList.add("saved");await patch("clientes",id,{[k]:v,updatedAt:new Date().toISOString()});toast((k==="email"?"Mail":"Teléfono")+" guardado · "+(c.nombre||""))});
-document.addEventListener("input",e=>{if(e.target.id==="notaTxt")notaDraft=e.target.value;else if(e.target.id==="notaEdit")notaEditTxt=e.target.value;else if(e.target.id==="tareaTxt")tareaDraft=e.target.value;else if(e.target.id==="tareaEdit")tareaEditTxt=e.target.value;else if(e.target.id==="tareaEditAcl")tareaEditAcl=e.target.value;else if(e.target.id==="tareaAcl")tareaHechoTxt=e.target.value;else if(e.target.id==="tareaQ"){tareaQ=e.target.value;render()}});
+document.addEventListener("input",e=>{if(e.target.id==="notaTxt")notaDraft=e.target.value;else if(e.target.id==="notaEdit")notaEditTxt=e.target.value;else if(e.target.id==="tareaTxt")tareaDraft=e.target.value;else if(e.target.id==="tareaEdit")tareaEditTxt=e.target.value;else if(e.target.id==="tareaEditAcl")tareaEditAcl=e.target.value;else if(e.target.id==="tareaAcl")tareaHechoTxt=e.target.value;else if(e.target.id==="tareaQ"){tareaQ=e.target.value;render()}else if(e.target.id==="ctoQ"){ctoQ=e.target.value;render()}else if((e.target.id||"").startsWith("ctoF_")&&ctoForm)ctoForm[e.target.id.slice(5)]=e.target.value});
 document.addEventListener("keydown",e=>{if(e.target.id==="tareaAcl"&&e.key==="Enter"&&!e.shiftKey){e.preventDefault();const b=document.querySelector('[data-act="tareahecho"]');if(b)b.click();return}if(e.target.id==="tareaTxt"&&e.key==="Enter"&&!e.shiftKey){e.preventDefault();const b=document.querySelector('[data-act="tareaadd"]');if(b)b.click()}});
 document.addEventListener("keydown",e=>{if(e.target.id==="notaTxt"&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();const b=document.querySelector('[data-act="notaadd"]');if(b)b.click()}});
 document.addEventListener("input",e=>{if(e.target.id==="q"){filt.q=e.target.value;render()}
