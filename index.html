@@ -112,7 +112,16 @@ details.comp .dd .top{display:flex;gap:6px;justify-content:space-between;align-i
 .desde.on{border-color:var(--accent);background:var(--accent-soft)}
 .desde .lbl{font-size:14px;min-width:230px}
 .desde .rng{flex:1 1 260px;display:flex;flex-direction:column;gap:2px}
-.desde input[type=range]{width:100%;padding:0;border:0;background:none;accent-color:var(--accent);height:26px;cursor:pointer}
+.desde .dual{position:relative;height:26px;display:block}
+.desde .dual .trk,.desde .dual .sel{position:absolute;top:11px;height:4px;border-radius:2px}
+.desde .dual .trk{left:8px;right:8px;background:var(--line)}
+.desde .dual .sel{background:var(--accent)}
+.desde .dual input[type=range]{position:absolute;inset:0;width:100%;height:26px;margin:0;padding:0;border:0;background:none;-webkit-appearance:none;appearance:none;pointer-events:none}
+.desde .dual input[type=range]::-webkit-slider-runnable-track{background:none;border:0;height:26px}
+.desde .dual input[type=range]::-moz-range-track{background:none;border:0}
+.desde .dual input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;pointer-events:auto;width:18px;height:18px;margin-top:4px;border-radius:50%;background:var(--accent);border:2px solid var(--surface);box-shadow:0 0 0 1px var(--accent);cursor:grab}
+.desde .dual input[type=range]::-moz-range-thumb{pointer-events:auto;width:16px;height:16px;border-radius:50%;background:var(--accent);border:2px solid var(--surface);box-shadow:0 0 0 1px var(--accent);cursor:grab}
+.desde .dual input[type=range]:focus-visible{outline:none}.desde .dual input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--accent-soft),0 0 0 4px var(--accent)}
 .desde .ticks{position:relative;height:14px;font-size:11px;color:var(--ink-3);font-family:var(--f-mono)}.desde .ticks span{position:absolute;top:0;transform:translateX(-50%)}
 .desde .n{font-size:12.5px;color:var(--ink-3);font-family:var(--f-mono);white-space:nowrap}
 @media (max-width:640px){.toolbar{position:relative}details.comp{position:static}details.comp .dd{left:0;right:0;min-width:0}}
@@ -359,7 +368,7 @@ const SCHEMA={
 };
 const COLS=Object.keys(SCHEMA);
 const S={clientes:[],polizas:[],cobranzas:[],oportunidades:[],siniestros:[],recordatorios:[],config:[],notas:[],tareas:[]};let assets=null;
-const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],venc:[],desde:0,open:null};let pendF=null;let cobOpen=false;document.addEventListener("toggle",e=>{if(e.target.matches&&e.target.matches("details.cobhoy"))cobOpen=e.target.open},true);const ctKeep=new Set();
+const loaded={};let db=null;let view="panel";const filt={q:"",f:"",comp:[],fp:[],venc:[],desde:0,hasta:0,open:null};let pendF=null;let cobOpen=false;document.addEventListener("toggle",e=>{if(e.target.matches&&e.target.matches("details.cobhoy"))cobOpen=e.target.open},true);const ctKeep=new Set();
 const sinTel=c=>!waNum(c.telefono),sinMail=c=>!/\S+@\S+\.\S+/.test(c.email||"");
 function ctInput(c,k){const ty=k==="email"?"email":"tel";return '<input class="ct'+(ctKeep.has(c.id+k)?" saved":"")+'" type="'+ty+'"'+(ty==="tel"?' inputmode="tel"':' inputmode="email"')+' autocomplete="off" data-ct="'+k+'" data-id="'+esc(c.id)+'" value="'+esc(c[k]||"")+'" placeholder="'+(k==="telefono"?"Ej. 11 2345-6789":k==="telefono2"?"Otro teléfono":"mail@ejemplo.com")+'" aria-label="'+(k==="telefono"?"Teléfono":k==="telefono2"?"Otro teléfono":"Mail")+' de '+esc(c.nombre||"")+'">'}
 
@@ -730,9 +739,11 @@ const MF={
  comp:{key:p=>((p&&p.compania)||"").trim()||"Sin compañía",sin:"Sin compañía",orden:COMPANIAS,todas:"Compañía: todas",uno:"Compañía: ",varios:"Compañías: ",tit:"Buscar por compañía",ver:"ver todas las compañías"},
  fp:{key:p=>((p&&p.formaPago)||"").trim()||"Sin dato",sin:"Sin dato",orden:FORMAS_PAGO,todas:"Forma de pago: todas",uno:"Pago: ",varios:"Formas de pago: ",tit:"Buscar por forma de pago",ver:"ver todas las formas de pago"},
  venc:{key:p=>tramoVenc(p),sin:"Sin día de vencimiento",orden:TRAMOS,todas:"Vencimiento: todos",uno:"Vence: ",varios:"Vencimientos: ",tit:"Buscar por día del mes en que vence",ver:"ver todos los vencimientos"}};
-function desdeOk(p){return !(filt.desde>1)||diaVenc(p)>=filt.desde}
+function rangoOn(){return filt.desde>1||(filt.hasta&&filt.hasta<31)}
+function enRango(p,a,b){if(a<=1&&b>=31)return true;const d=diaVenc(p);return d>=a&&d<=b}
+function desdeOk(p){return enRango(p,filt.desde||1,filt.hasta||31)}
 function compOk(p){return desdeOk(p)&&Object.keys(MF).every(d=>!filt[d].length||filt[d].includes(MF[d].key(p)))}
-function anyMF(){return filt.desde>1||Object.keys(MF).some(d=>filt[d].length)}
+function anyMF(){return rangoOn()||Object.keys(MF).some(d=>filt[d].length)}
 function compOkCol(col,x){if(!anyMF())return true;
   if(col==="polizas")return compOk(x);
   if(col==="cobranzas"||col==="siniestros")return compOk(byId("polizas",x.polizaId));
@@ -746,12 +757,17 @@ function mfPicker(d){const M=MF[d],n={};S.polizas.forEach(p=>{const k=M.key(p);i
   return '<details class="comp'+(sel.length?" on":"")+'" id="dd_'+d+'"'+(filt.open===d?" open":"")+'><summary class="btn" title="'+M.tit+'">'+esc(lbl)+' ▾</summary><div class="dd"><div class="top"><span>Elegí una o varias</span>'+(sel.length?'<button type="button" class="sm" data-act="mfall" data-x="'+d+'">Ver todas</button>':'')+'</div>'+
     L.map(c=>'<label><input type="checkbox" data-mf="'+d+'" data-v="'+esc(c)+'"'+(sel.includes(c)?" checked":"")+'> '+esc(c)+'<span class="n">'+(n[c]||0)+'</span></label>').join("")+'</div></details>'}
 function compPicker(){return mfPicker("comp")+mfPicker("fp")+mfPicker("venc")}
-// Barra deslizable: deja ver solo las pólizas que vencen desde el día marcado en adelante (mismo día de vencimiento que el filtro por tramos).
+// Barra deslizable con dos puntas: deja ver solo las pólizas que vencen entre el día "desde" y el día "hasta" (mismo día de vencimiento que el filtro por tramos).
 // Mientras se arrastra solo cambia el texto; al soltar se aplica el filtro.
-function desdeCount(v){return S.polizas.filter(p=>Object.keys(MF).every(e=>!filt[e].length||filt[e].includes(MF[e].key(p)))&&(v<=1||diaVenc(p)>=v)).length}
-function desdeTxt(v){return v>1?'Vencen <b>desde el día '+v+'</b> en adelante':'Vence desde el día: <b>todos</b>'}
-function desdeBar(){const v=filt.desde>1?filt.desde:1;
-  return '<div class="desde'+(v>1?" on":"")+'"><span class="lbl" id="desdeLbl">'+desdeTxt(v)+'</span><span class="rng"><input type="range" id="desde" min="1" max="31" step="1" value="'+v+'" aria-label="Vence desde el día"><span class="ticks">'+[1,5,10,15,20,25,31].map(n=>'<span style="left:calc(8px + (100% - 16px) * '+((n-1)/30).toFixed(4)+')">'+n+'</span>').join("")+'</span></span><span class="n" id="desdeN">'+desdeCount(v)+' pólizas</span>'+(v>1?'<button type="button" class="sm" data-act="desdeoff">Quitar</button>':'')+'</div>'}
+function desdeCount(a,b){return S.polizas.filter(p=>Object.keys(MF).every(e=>!filt[e].length||filt[e].includes(MF[e].key(p)))&&enRango(p,a,b)).length}
+function desdeTxt(a,b){return a<=1&&b>=31?'Vence del día: <b>todos</b>':a===b?'Vencen <b>el día '+a+'</b>':'Vencen <b>del día '+a+' al '+b+'</b>'}
+function pctDia(n){return 'calc(8px + (100% - 16px) * '+((n-1)/30).toFixed(4)+')'}
+function desdeBar(){const a=filt.desde>1?filt.desde:1,b=filt.hasta&&filt.hasta<31?filt.hasta:31,on=a>1||b<31;
+  return '<div class="desde'+(on?" on":"")+'"><span class="lbl" id="desdeLbl">'+desdeTxt(a,b)+'</span><span class="rng"><span class="dual"><span class="trk"></span><span class="sel" id="desdeSel" style="left:'+pctDia(a)+';right:calc(100% - '+pctDia(b)+')"></span>'+
+    '<input type="range" id="desde" min="1" max="31" step="1" value="'+a+'"'+(a===b&&a>15?' style="z-index:2"':'')+' aria-label="Vence desde el día"><input type="range" id="hasta" min="1" max="31" step="1" value="'+b+'" aria-label="Vence hasta el día"></span>'+
+    '<span class="ticks">'+[1,5,10,15,20,25,31].map(n=>'<span style="left:'+pctDia(n)+'">'+n+'</span>').join("")+'</span></span><span class="n" id="desdeN">'+desdeCount(a,b)+' pólizas</span>'+(on?'<button type="button" class="sm" data-act="desdeoff">Quitar</button>':'')+'</div>'}
+// Las dos puntas no se cruzan: la de "desde" no pasa a la de "hasta" ni al revés.
+function desdeVals(t){const A=$("#desde"),B=$("#hasta");let a=+A.value,b=+B.value;if(a>b){if(t&&t.id==="desde")A.value=a=b;else B.value=b=a}return [a,b]}
 function compNote(){return desdeBar()+compNote0()}
 function compNote0(){const ps=Object.keys(MF).filter(d=>filt[d].length);if(!ps.length)return '';
   return '<div class="muted" style="font-size:13px">Mostrando solo: '+ps.map(d=>'<b>'+filt[d].map(esc).join(", ")+'</b> · <a href="#" data-act="mfall" data-x="'+d+'">'+MF[d].ver+'</a>').join(" &nbsp;|&nbsp; ")+'</div>'}
@@ -1195,7 +1211,7 @@ document.addEventListener("click",async e=>{
   else if(act==="noop"){}
   else if(act==="ctf"){filt.f=x;ctKeep.clear();render()}
   else if(act==="mfall"){e.preventDefault();filt[x]=[];render()}
-  else if(act==="desdeoff"){filt.desde=0;render()}
+  else if(act==="desdeoff"){filt.desde=0;filt.hasta=0;render()}
   else if(act==="hoyren"){const pp=byId("polizas",id);if(!pp)return;const tt=todayISO(),now=new Date().toISOString();
     const prev={renovacion:pp.renovacion||"Pendiente",estado:pp.estado||"Emitida",fechaRenov:pp.fechaRenov||"",fechaBaja:pp.fechaBaja||"",updatedAt:now};
     const d=x==="Renovada"?{renovacion:"Renovada",fechaRenov:tt,updatedAt:now}:{estado:"Anulada",fechaBaja:tt,updatedAt:now};
@@ -1273,9 +1289,9 @@ document.addEventListener("input",e=>{if(e.target.id==="notaTxt")notaDraft=e.tar
 document.addEventListener("keydown",e=>{if(e.target.id==="tareaAcl"&&e.key==="Enter"&&!e.shiftKey){e.preventDefault();const b=document.querySelector('[data-act="tareahecho"]');if(b)b.click();return}if(e.target.id==="tareaTxt"&&e.key==="Enter"&&!e.shiftKey){e.preventDefault();const b=document.querySelector('[data-act="tareaadd"]');if(b)b.click()}});
 document.addEventListener("keydown",e=>{if(e.target.id==="notaTxt"&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();const b=document.querySelector('[data-act="notaadd"]');if(b)b.click()}});
 document.addEventListener("input",e=>{if(e.target.id==="q"){filt.q=e.target.value;render()}
-  else if(e.target.id==="desde"){const v=+e.target.value;$("#desdeLbl").innerHTML=desdeTxt(v);$("#desdeN").textContent=desdeCount(v)+" pólizas"}});
+  else if(e.target.id==="desde"||e.target.id==="hasta"){const [a,b]=desdeVals(e.target);$("#desdeLbl").innerHTML=desdeTxt(a,b);$("#desdeN").textContent=desdeCount(a,b)+" pólizas";const sl=$("#desdeSel");sl.style.left=pctDia(a);sl.style.right="calc(100% - "+pctDia(b)+")"}});
 document.addEventListener("change",e=>{if(e.target.id==="f"){filt.f=e.target.value;ctKeep.clear();render()}
-  else if(e.target.id==="desde"){filt.desde=+e.target.value>1?+e.target.value:0;render();const r=$("#desde");if(r)r.focus()}
+  else if(e.target.id==="desde"||e.target.id==="hasta"){const id=e.target.id,[a,b]=desdeVals(e.target);filt.desde=a>1?a:0;filt.hasta=b<31?b:0;render();const r=$("#"+id);if(r)r.focus()}
   else if(e.target.dataset.mf){const d=e.target.dataset.mf,c=e.target.dataset.v;filt[d]=e.target.checked?[...new Set([...filt[d],c])]:filt[d].filter(x=>x!==c);filt.open=d;render()}});
 document.addEventListener("toggle",e=>{const id=e.target.id||"";if(id.startsWith("dd_")){if(e.target.open)filt.open=id.slice(3);else if(filt.open===id.slice(3))filt.open=null}},true);
 document.addEventListener("click",e=>{document.querySelectorAll("details.comp[open]").forEach(d=>{if(!d.contains(e.target))d.open=false})});
