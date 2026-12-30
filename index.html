@@ -826,11 +826,13 @@ function oppsExtra(){
       "tiene: "+esc(x.tiene.join(", ")||"nada vigente"),
       waBtn(x.c.telefono,"Hola "+first(x.c.pila||x.c.nombre)+"! Te escribo de LP Seguros. "+(x.tiene.length?"Ya tenés tu "+x.tiene[0].toLowerCase()+" asegurado con nosotros, y ":"")+"quería ofrecerte cotizar "+x.ofrecer[0].toLowerCase()+" sin compromiso. ¿Te interesa que te arme una propuesta?")+btn("Crear oportunidad","mkopp","clientes",x.c.id,x.ofrecer[0])),"clientes");
   return '<div class="grid2" style="margin-top:16px">'+h+'</div>'}
+function listRows(col){const L=LIST[col];const f=filt.f||L.filter[0];const q=filt.q.trim().toLowerCase();
+  return S[col].filter(x=>L.test(x,f)).filter(x=>compOkCol(col,x)).filter(x=>!q||searchText(col,x).toLowerCase().includes(q)).sort(L.sort)}
 function list(col){
-  const L=LIST[col];const f=filt.f||L.filter[0];const q=filt.q.trim().toLowerCase();
-  const rows=S[col].filter(x=>L.test(x,f)).filter(x=>compOkCol(col,x)).filter(x=>!q||searchText(col,x).toLowerCase().includes(q)).sort(L.sort);
+  const L=LIST[col];const f=filt.f||L.filter[0];
+  const rows=listRows(col);
   const titles={clientes:"Clientes",polizas:"Pólizas",cobranzas:"Cobranzas",oportunidades:"Oportunidades",siniestros:"Siniestros"};
-  let h='<div class="toolbar"><h1>'+titles[col]+'</h1><input type="search" id="q" placeholder="Buscar…" aria-label="Buscar" value="'+esc(filt.q)+'"><select id="f" aria-label="Filtro">'+L.filter.map(o=>'<option'+(o===f?" selected":"")+'>'+o+'</option>').join("")+'</select>'+(col==="oportunidades"?'':compPicker())+'<button type="button" class="sm" data-act="impopen" '+(col==="clientes"?"":"hidden")+'>Importar teléfonos</button><button type="button" class="primary" data-act="new" data-col="'+col+'">+ '+(col==="siniestros"?"Nuevo":"Nueva")+' '+SCHEMA[col].one+'</button></div>'+(col==="oportunidades"?'':compNote());
+  let h='<div class="toolbar"><h1>'+titles[col]+'</h1><input type="search" id="q" placeholder="Buscar…" aria-label="Buscar" value="'+esc(filt.q)+'"><select id="f" aria-label="Filtro">'+L.filter.map(o=>'<option'+(o===f?" selected":"")+'>'+o+'</option>').join("")+'</select>'+(col==="oportunidades"?'':compPicker())+(col==="polizas"?'<button type="button" class="sm" data-act="xlspol" title="Baja las pólizas que se ven, con los filtros puestos">Descargar Excel</button>':'')+'<button type="button" class="sm" data-act="impopen" '+(col==="clientes"?"":"hidden")+'>Importar teléfonos</button><button type="button" class="primary" data-act="new" data-col="'+col+'">+ '+(col==="siniestros"?"Nuevo":"Nueva")+' '+SCHEMA[col].one+'</button></div>'+(col==="oportunidades"?'':compNote());
   if(col==="clientes"&&S.clientes.length){const nt=S.clientes.filter(sinTel).length,nm=S.clientes.filter(sinMail).length;
     h+='<div class="notice" style="background:var(--accent-soft);color:var(--ink)"><span>'+(nt||nm?'Faltan <b>'+nt+'</b> teléfonos y <b>'+nm+'</b> mails. ':'Todos los clientes tienen teléfono y mail. ')+'Escribilos directo en la lista: se guardan solos al pasar al siguiente (Enter o Tab).</span>'+(nt?'<button type="button" class="sm'+(f==="Sin teléfono"?' primary':'')+'" data-act="ctf" data-x="Sin teléfono">Sin teléfono ('+nt+')</button>':'')+(nm?'<button type="button" class="sm'+(f==="Sin mail"?' primary':'')+'" data-act="ctf" data-x="Sin mail">Sin mail ('+nm+')</button>':'')+(f!=="Todos"?'<button type="button" class="sm" data-act="ctf" data-x="Todos">Ver todos</button>':'')+'</div>'}
   if(!rows.length)return h+'<div class="panel"><div class="empty">'+(S[col].length?"Ningún resultado con ese filtro.":"Todavía no hay "+titles[col].toLowerCase()+" cargadas. Usá el botón de arriba para crear la primera.")+'</div></div>'+(col==="oportunidades"?oppsExtra():'');
@@ -1139,6 +1141,19 @@ function impRender(){const b=$("#impRes");if(!b)return;if(!impRows){b.innerHTML=
   b.innerHTML='<div class="notice" style="margin-top:10px"><span><b>'+ok.length+'</b> teléfonos coinciden con clientes'+(no.length?' · <b>'+no.length+'</b> sin coincidencia':'')+'.</span>'+(ok.length?'<button type="button" class="sm primary" data-act="impgo">Cargar '+ok.length+' teléfonos</button>':'')+'</div><div style="max-height:40vh;overflow:auto;margin-top:8px"><ul class="rows">'+impRows.slice(0,400).map(r=>li((r.c?esc(r.c.nombre):'<span class="chip warn">sin coincidencia</span> '+esc(r.nom||r.doc)),esc(r.tel)+(r.c&&r.c.telefono&&waNum(r.c.telefono)!==waNum(r.tel)?' · ya tiene '+esc(r.c.telefono)+' (este va como teléfono 2)':r.c&&r.c.telefono?' · ya cargado':''),"")).join("")+'</ul></div>'}
 function impOpen(){const d=$("#impDlg");impRows=null;$("#impTxt").value="";$("#impFile").value="";impRender();d.showModal()}
 
+// --- Pólizas a Excel: las que se ven en la lista, con los filtros puestos, A-Z
+async function xlsPolizas(){try{const rows=listRows("polizas");if(!rows.length){toast("No hay pólizas para descargar con ese filtro");return}
+  const X=await loadXLSX();const num=v=>v===""||v==null||isNaN(+v)?(v||""):+v;const fx=d=>{if(!d)return "";const [y,m,x]=String(d).split("-");return x&&m?x+"/"+m+"/"+y:d};
+  const data=rows.map(p=>{const c=byId("clientes",p.clienteId)||{};const dd=deudaDe(p);return {"Cuenta":c.nroCuenta||"","Cliente":cliName(p.clienteId),"DNI/CUIT":c.dni||"","Teléfono":c.telefono||"","Mail":c.email||"",
+    "Compañía":p.compania||"","Ramo":p.ramo||"","Nº de póliza":p.numero||"","Bien asegurado":p.bien||"","Cobertura":p.cobertura||"","Estado":p.estado||"Solicitada",
+    "Enviada al asegurado":p.estado==="Emitida"?(enviadaOk(p)?"Sí":"No"):"","Vigencia desde":fx(p.vigDesde),"Vigencia hasta":fx(p.vigHasta),"Día de cuota":num(p.diaCuota),
+    "Forma de pago":p.formaPago||"","Premio/mes":num(p.premio),"Deuda vencida":dd||"","Renovación":p.renovacion||"","Responsable":p.responsable||"","Notas":p.notas||""}});
+  const ws=X.utils.json_to_sheet(data);const keys=Object.keys(data[0]);
+  ws["!cols"]=keys.map(k=>({wch:Math.min(45,Math.max(k.length,...data.map(r=>String(r[k]).length))+2)}));ws["!autofilter"]={ref:ws["!ref"]};
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,"Pólizas");
+  const buf=X.write(wb,{bookType:"xlsx",type:"array"});const name="polizas-"+todayISO()+".xlsx";
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));a.download=name;a.click();toast(rows.length+" pólizas descargadas")
+}catch(e){console.error(e);toast("No se pudo armar el Excel")}}
 // --- respaldo
 // Respaldo completo en .json (se puede volver a cargar con "Cargar datos (.json)").
 function backupJSON(){const o={};["clientes","polizas","cobranzas","oportunidades","siniestros","recordatorios","contactos"].forEach(c=>{o[c]=S[c].map(x=>Object.assign({},x))});
@@ -1267,6 +1282,7 @@ document.addEventListener("click",async e=>{
     const pol=Object.assign({},(COM||{}).porPoliza||{},{[pp.id]:+pc});await comSave({porPoliza:pol});toast("Guardado")}
   else if(act==="compoldel"){const pol=Object.assign({},(COM||{}).porPoliza||{});delete pol[id];await comSave({porPoliza:pol})}
   else if(act==="backup"){backup()}
+  else if(act==="xlspol"){xlsPolizas()}
   else if(act==="vaciar"){vaciarCartera()}
   else if(act==="borrarcomp"){borrarCompania()}
   else if(act==="kitprint"){try{window.print()}catch(e){toast("Usá Ctrl+P para imprimir o guardar en PDF")}}
